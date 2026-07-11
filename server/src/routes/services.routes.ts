@@ -495,6 +495,14 @@ router.post("/checklist/:taskId/complete", requireRoles("admin","employee"), upl
       });
     }
 
+    // VALIDACIÓN: Para libros se requiere la próxima fecha de pago si no está ya establecida
+    const isLibros = task.task_name?.toLowerCase().includes('libro');
+    if (isLibros && !nextPaymentDate && !task.next_payment_date) {
+      return res.status(400).json({
+        message: 'Debes especificar la próxima fecha de pago de libros'
+      });
+    }
+
     // Subir archivo si existe
     if (file) {
       await req.db!.query(`

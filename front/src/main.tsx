@@ -18,6 +18,7 @@ import TasksPage from './pages/admin/TasksPage';
 import TaskDetailPage from './pages/admin/TaskDetailPage';
 import MyClientsPage from './pages/admin/MyClientsPage';
 import ClientDetail from './pages/admin/ClientDetail';
+import HistorialPage from './pages/admin/HistorialPage';
 import ServicesPage from './pages/admin/ServicesPage';
 import BundlesPage from './pages/admin/BundlesPage';
 import ClientDashboard from './pages/client/ClientDashboard';
@@ -105,6 +106,14 @@ const router = createBrowserRouter([
         element: (
           <Protected roles={['admin','employee']}>
             <TaskDetailPage />
+          </Protected>
+        ),
+      },
+      {
+        path: 'admin/historial',
+        element: (
+          <Protected roles={['admin','employee']}>
+            <HistorialPage />
           </Protected>
         ),
       },
