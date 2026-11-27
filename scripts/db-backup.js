@@ -4,7 +4,6 @@
  *
  * - Crea un backup en /backups/sat_backup.sql
  * - Elimina el backup anterior automáticamente
- * - Incluye todas las bases de datos de tenants
  */
 
 const { execSync } = require('child_process');
@@ -16,8 +15,8 @@ const BACKUP_FILE = path.join(BACKUP_DIR, 'sat_backup.sql');
 const CONTAINER_NAME = 'sat_mysql';
 const DB_PASSWORD = process.env.DB_ROOT_PASSWORD || 'admin123';
 
-// Bases de datos a respaldar
-const DATABASES = ['sat_acme', 'sat_solis'];
+// Base de datos a respaldar (sistema aislado, una sola base)
+const DATABASES = [process.env.DB_DATABASE || 'sat_acme'];
 
 async function backup() {
   console.log('🔄 Iniciando backup de base de datos...\n');

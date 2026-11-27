@@ -4,28 +4,17 @@
  */
 
 import bcrypt from 'bcryptjs';
-import { getPoolForTenantSlug } from '../src/config/database';
+import { getPool } from '../src/config/database';
 import { encrypt } from '../src/utils/encryption';
 import '../src/config/env'; // Cargar variables de entorno
 
-// Obtener el tenant desde argumentos de línea de comandos o usar 'acme' por defecto
-const TENANT_SLUG = process.argv[2] || 'acme'; // Usa el primer argumento o 'acme' por defecto
 const PASSWORD = 'password123';
 
 async function seedData() {
-  console.log(`🔧 Intentando conectar al tenant: "${TENANT_SLUG}"`);
-  console.log('💡 Si falla, verifica que el tenant existe en tu archivo .env (variable TENANTS)');
-  console.log('💡 Puedes especificar el tenant como argumento: npx ts-node scripts/seed-data.ts acme');
-
-  // Obtener configuración del tenant
+  // Obtener configuración de la base de datos (instancia aislada)
   const { env } = await import('../src/config/env');
-  const tenantConfig = (env.tenants as any)[TENANT_SLUG];
+  const dbName = env.dbName;
 
-  if (!tenantConfig) {
-    throw new Error(`Tenant "${TENANT_SLUG}" no encontrado en la configuración`);
-  }
-
-  const dbName = tenantConfig.database;
   console.log(`📦 Base de datos objetivo: ${dbName}`);
 
   // Conectar a MySQL sin seleccionar base de datos específica
@@ -53,11 +42,11 @@ async function seedData() {
   // Cerrar conexión root
   await rootConnection.end();
 
-  // Conectar a la base de datos del tenant
+  // Conectar a la base de datos
   let db;
   try {
-    db = getPoolForTenantSlug(TENANT_SLUG);
-    console.log('✅ Conexión a la base de datos del tenant establecida');
+    db = getPool();
+    console.log('✅ Conexión a la base de datos establecida');
   } catch (error: any) {
     console.error('❌ Error al conectar:', error.message);
     throw error;

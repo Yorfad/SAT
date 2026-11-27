@@ -13,11 +13,8 @@ const DB_CONFIG = {
 };
 
 async function main() {
-    const tenantsEnv = process.env.TENANTS;
-    if (!tenantsEnv) process.exit(1);
-    const tenantsConfig = JSON.parse(tenantsEnv);
-    const tenantKey = Object.keys(tenantsConfig)[0];
-    const dbName = tenantsConfig[tenantKey].database;
+    const dbName = process.env.DB_DATABASE;
+    if (!dbName) process.exit(1);
 
     const pool = mysql.createPool({ ...DB_CONFIG, database: dbName });
 

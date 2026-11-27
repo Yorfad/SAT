@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
-import { getAllTenantPools } from "../config/database";
+import { getPool } from "../config/database";
 import { sign } from "jsonwebtoken";
 import { env } from "../config/env";
 
@@ -331,9 +331,7 @@ export async function validateInvitationCode(req: Request, res: Response) {
 
 /**
  * POST /api/public/validate-code
- * Valida un código de 4 dígitos buscando en todos los tenants
- * Busca por invitation_codes.code
- * NO requiere header X-Tenant
+ * Valida un código de 4 dígitos de invitación
  */
 export async function publicValidateCode(req: Request, res: Response) {
   try {
@@ -346,54 +344,38 @@ export async function publicValidateCode(req: Request, res: Response) {
       });
     }
 
-    const tenantPools = getAllTenantPools();
+    const pool = getPool();
 
-    for (const { slug, pool } of tenantPools) {
-      try {
-        // Buscar en invitation_codes
-        const [rows]: any = await pool.query(
-          `SELECT ic.id, ic.code, ic.auto_approve, ic.workspace_id,
-                  ic.required_fields, ic.optional_fields, ic.default_services,
-                  w.name as workspace_name
-           FROM invitation_codes ic
-           LEFT JOIN workspaces w ON w.id = ic.workspace_id
-           WHERE ic.code = ?
-             AND ic.is_active = TRUE
-             AND (ic.expires_at IS NULL OR ic.expires_at > NOW())
-             AND (ic.max_uses IS NULL OR ic.uses_count < ic.max_uses)`,
-          [code]
-        );
+    const [rows]: any = await pool.query(
+      `SELECT ic.id, ic.code, ic.auto_approve, ic.workspace_id,
+              ic.required_fields, ic.optional_fields, ic.default_services,
+              w.name as workspace_name
+       FROM invitation_codes ic
+       LEFT JOIN workspaces w ON w.id = ic.workspace_id
+       WHERE ic.code = ?
+         AND ic.is_active = TRUE
+         AND (ic.expires_at IS NULL OR ic.expires_at > NOW())
+         AND (ic.max_uses IS NULL OR ic.uses_count < ic.max_uses)`,
+      [code]
+    );
 
-        if (rows && rows.length > 0) {
-          const invitation = rows[0];
-
-          // Obtener nombre del tenant
-          const [tenantInfo]: any = await pool.query(
-            "SELECT display_name FROM settings LIMIT 1"
-          );
-
-          const tenantName = tenantInfo?.[0]?.display_name || slug.toUpperCase();
-
-          return res.json({
-            valid: true,
-            tenant: slug,
-            tenantName: tenantName,
-            invitationId: invitation.id,
-            workspaceId: invitation.workspace_id,
-            workspaceName: invitation.workspace_name,
-            autoApprove: invitation.auto_approve,
-            requiredFields: JSON.parse(invitation.required_fields || '["nit", "full_name", "password"]'),
-            optionalFields: JSON.parse(invitation.optional_fields || '["email", "phone_number"]')
-          });
-        }
-      } catch (err) {
-        console.warn(`Error buscando código en tenant ${slug}:`, err);
-      }
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({
+        valid: false,
+        message: "Código no encontrado"
+      });
     }
 
-    return res.status(404).json({
-      valid: false,
-      message: "Código no encontrado"
+    const invitation = rows[0];
+
+    return res.json({
+      valid: true,
+      invitationId: invitation.id,
+      workspaceId: invitation.workspace_id,
+      workspaceName: invitation.workspace_name,
+      autoApprove: invitation.auto_approve,
+      requiredFields: JSON.parse(invitation.required_fields || '["nit", "full_name", "password"]'),
+      optionalFields: JSON.parse(invitation.optional_fields || '["email", "phone_number"]')
     });
 
   } catch (error: any) {
@@ -405,8 +387,7 @@ export async function publicValidateCode(req: Request, res: Response) {
 /**
  * POST /api/public/register-with-code
  * Registra un nuevo cliente usando un código de 4 dígitos del workspace
- * Busca por workspace.registration_code en todos los tenants
- * NO requiere header X-Tenant
+ * Busca por workspace.registration_code
  */
 export async function publicRegisterWithCode(req: Request, res: Response) {
   try {
@@ -434,35 +415,20 @@ export async function publicRegisterWithCode(req: Request, res: Response) {
       return res.status(400).json({ message: "Contraseña debe tener al menos 6 caracteres" });
     }
 
-    const tenantPools = getAllTenantPools();
-    let foundTenant: { slug: string; pool: any } | null = null;
-    let workspace: any = null;
+    const pool = getPool();
 
-    // Buscar el código en workspaces de todos los tenants
-    for (const tenant of tenantPools) {
-      try {
-        const [rows]: any = await tenant.pool.query(
-          `SELECT id, name, registration_code, auto_approve_registration
-           FROM workspaces
-           WHERE registration_code = ? AND is_active = TRUE`,
-          [code]
-        );
+    const [workspaceRows]: any = await pool.query(
+      `SELECT id, name, registration_code, auto_approve_registration
+       FROM workspaces
+       WHERE registration_code = ? AND is_active = TRUE`,
+      [code]
+    );
 
-        if (rows && rows.length > 0) {
-          foundTenant = tenant;
-          workspace = rows[0];
-          break;
-        }
-      } catch (err) {
-        console.warn(`Error buscando en tenant ${tenant.slug}:`, err);
-      }
-    }
-
-    if (!foundTenant || !workspace) {
+    if (!workspaceRows || workspaceRows.length === 0) {
       return res.status(404).json({ message: "Código no encontrado" });
     }
 
-    const pool = foundTenant.pool;
+    const workspace = workspaceRows[0];
 
     // Verificar que el NIT no exista ya
     const [existingNit]: any = await pool.query(
@@ -549,7 +515,6 @@ export async function publicRegisterWithCode(req: Request, res: Response) {
           sub: userId,
           role: "client",
           name: fullName,
-          tenant: foundTenant.slug,
           defaultWorkspace: workspace.id
         },
         env.jwtSecret,

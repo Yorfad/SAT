@@ -64,12 +64,8 @@ async function applyMigration(pool: mysql.Pool, fileName: string) {
 }
 
 async function main() {
-    // Parse tenant DB
-    const tenantsEnv = process.env.TENANTS;
-    if (!tenantsEnv) { console.error('No TENANTS'); process.exit(1); }
-    const tenantsConfig = JSON.parse(tenantsEnv);
-    const tenantKey = Object.keys(tenantsConfig)[0];
-    const dbName = tenantsConfig[tenantKey].database;
+    const dbName = process.env.DB_DATABASE;
+    if (!dbName) { console.error('No DB_DATABASE en .env'); process.exit(1); }
 
     const pool = mysql.createPool({
         ...DB_CONFIG,

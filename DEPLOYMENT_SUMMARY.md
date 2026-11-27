@@ -10,7 +10,7 @@ He creado todo lo necesario para que puedas publicar tu proyecto SAT completo. A
 
 ### 1. **DEPLOYMENT_GUIDE.md** 📘
    - Guía completa y detallada (20+ páginas)
-   - Cubre Railway, Vercel, Cloudinary, y Apps Móviles
+   - Cubre Railway, Vercel y Cloudinary
    - Incluye troubleshooting y costos
 
 ### 2. **QUICK_DEPLOY.md** ⚡
@@ -55,39 +55,6 @@ const { url } = await uploadToCloudinary(file, 'sat-tasks');
 
 ---
 
-### ❓ "¿Cómo funcionan los deploys en móvil?"
-
-**Respuesta**: Tienes una **app híbrida con Capacitor**
-
-Tu proyecto ya tiene Capacitor configurado:
-- `front/android/` - App Android nativa
-- `front/ios/` - App iOS nativa
-- `capacitor.config.ts` - Configuración
-
-**Proceso de Deploy Móvil:**
-
-#### **Android** (Google Play Store):
-1. Build del código React: `npm run build:mobile`
-2. Abrir Android Studio: `npx cap open android`
-3. Generar APK/AAB firmado
-4. Subir a Google Play Console
-5. **Costo**: $25 USD pago único
-
-#### **iOS** (App Store):
-1. Build del código React: `npm run build:mobile`
-2. Abrir Xcode: `npx cap open ios` (requiere Mac)
-3. Archivar y distribuir
-4. Subir a App Store Connect
-5. **Costo**: $99 USD/año
-
-**¿Cómo conecta al backend?**
-- La app usa la misma API que el frontend web
-- Configuras `VITE_API_URL=https://sat-api.up.railway.app`
-- La app se compila con esa URL incluida
-- No necesitas publicar el backend en otro lugar
-
----
-
 ## 🚀 Orden Recomendado de Deployment
 
 ### Fase 1: Backend (15 min)
@@ -118,25 +85,14 @@ Tu proyecto ya tiene Capacitor configurado:
 4. Subir archivo
 5. ✅ Listo!
 
-### Fase 5 (Opcional): Apps Móviles
-- Android: 30-45 min ($25 USD)
-- iOS: 30-45 min ($99 USD/año, requiere Mac)
-
 ---
 
 ## 💰 Costos Totales
 
-### **Mínimo Vital** (Web solo):
 - Railway: Gratis (con créditos) → luego $5/mes
 - Vercel: Gratis ✓
 - Cloudinary: Gratis ✓
 - **Total**: $0 inicial, $5/mes después
-
-### **Con Apps Móviles**:
-- Todo lo anterior: $5/mes
-- Google Play: $25 USD (una vez)
-- Apple Developer: $99 USD/año
-- **Total**: ~$129 inicial + $104/mes (si quieres iOS)
 
 ---
 
@@ -200,7 +156,6 @@ VITE_API_URL=https://sat-api.up.railway.app
 2. **Error 500**: Revisa variables de entorno en Railway
 3. **CORS**: Agrega URL de Vercel a `ALLOWED_ORIGINS`
 4. **Archivos no guardan**: Verifica credenciales de Cloudinary
-5. **App móvil no conecta**: Revisa que `VITE_API_URL` sea correcta
 
 ---
 
@@ -216,7 +171,6 @@ VITE_API_URL=https://sat-api.up.railway.app
 1. Sigue la guía paso a paso
 2. Deploy en 30 minutos
 3. Prueba todo
-4. (Opcional) Publica apps móviles
 
 ---
 
@@ -226,7 +180,6 @@ Si tienes dudas en el proceso, pregúntame:
 - ✅ Problemas de deployment
 - ✅ Errores de configuración
 - ✅ Migración de archivos
-- ✅ Setup de apps móviles
 - ✅ Optimizaciones
 
 ---

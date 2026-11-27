@@ -8,8 +8,7 @@ Esta guía te muestra cómo publicar tu proyecto completo en producción.
 2. [Backend en Railway](#backend-en-railway)
 3. [Frontend en Vercel](#frontend-en-vercel)
 4. [Almacenamiento de Archivos](#almacenamiento-de-archivos)
-5. [App Móvil (iOS/Android)](#app-móvil-iosandroid)
-6. [Variables de Entorno](#variables-de-entorno)
+5. [Variables de Entorno](#variables-de-entorno)
 7. [Checklist de Deployment](#checklist-de-deployment)
 
 ---
@@ -20,15 +19,12 @@ Esta guía te muestra cómo publicar tu proyecto completo en producción.
 ┌─────────────────────────────────────────────────────────────┐
 │                         USUARIOS                            │
 └─────────────────────────────────────────────────────────────┘
-           │                    │                    │
-           │                    │                    │
-      ┌────▼────┐         ┌────▼────┐         ┌────▼────┐
-      │   Web   │         │   iOS   │         │ Android │
-      │ Browser │         │   App   │         │   App   │
-      └────┬────┘         └────┬────┘         └────┬────┘
-           │                    │                    │
-           └──────────────┬─────┴────────────────────┘
-                          │
+           │
+      ┌────▼────┐
+      │   Web   │
+      │ Browser │
+      └────┬────┘
+           │
                     ┌─────▼─────┐
                     │  VERCEL   │ Frontend (React)
                     │  (CDN)    │ sat-frontend.vercel.app
@@ -451,150 +447,6 @@ migrateFiles();
 
 ---
 
-## 📱 App Móvil (iOS/Android)
-
-Tu proyecto usa **Capacitor**, que genera apps nativas desde tu código React.
-
-### Deploy para Android
-
-#### 1. Preparar la App
-
-```bash
-cd front
-
-# 1. Build del frontend con producción
-npm run build
-
-# 2. Sincronizar con Capacitor
-npx cap sync android
-
-# 3. Abrir en Android Studio
-npx cap open android
-```
-
-#### 2. Configurar API de Producción
-
-Actualiza `front/capacitor.config.ts`:
-
-```typescript
-import { CapacitorConfig } from '@capacitor/cli';
-
-const config: CapacitorConfig = {
-  appId: 'com.tuempresa.sat',
-  appName: 'SAT Admin',
-  webDir: 'dist',
-  server: {
-    // Solo para desarrollo, comenta en producción
-    // url: 'http://192.168.1.100:5173',
-    // cleartext: true
-  }
-};
-
-export default config;
-```
-
-Asegúrate de que `front/src/config/api.ts` use la URL de producción:
-
-```typescript
-export const API_URL = import.meta.env.VITE_API_URL || 'https://sat-api.up.railway.app';
-```
-
-#### 3. Generar APK/AAB para Google Play
-
-En Android Studio:
-
-1. **Build** → **Generate Signed Bundle / APK**
-2. Selecciona **Android App Bundle** (AAB) para Play Store
-3. Crea un keystore (guárdalo en lugar seguro)
-4. Completa los datos de firma
-5. Build → Release
-6. El archivo se genera en `android/app/release/`
-
-#### 4. Subir a Google Play Console
-
-1. Crea cuenta en https://play.google.com/console
-2. Crea nueva aplicación
-3. Completa información de la app
-4. Sube el archivo `.aab`
-5. Configura privacidad, contenido, precio
-6. Envía a revisión
-
-**Costo**: $25 USD pago único para registro de desarrollador
-
-### Deploy para iOS
-
-#### 1. Requisitos
-
-- ✅ Mac con Xcode instalado
-- ✅ Cuenta de Apple Developer ($99 USD/año)
-- ✅ Certificados y perfiles de provisioning
-
-#### 2. Preparar la App
-
-```bash
-cd front
-
-# 1. Build y sync
-npm run build
-npx cap sync ios
-
-# 2. Abrir en Xcode
-npx cap open ios
-```
-
-#### 3. Configurar en Xcode
-
-1. Selecciona el proyecto "App" en el navegador
-2. En "Signing & Capabilities":
-   - Marca "Automatically manage signing"
-   - Selecciona tu equipo de developer
-3. Cambia el Bundle Identifier: `com.tuempresa.sat`
-4. Selecciona dispositivo: "Any iOS Device (arm64)"
-
-#### 4. Generar Archivo para App Store
-
-1. **Product** → **Archive**
-2. Espera a que compile
-3. En el Organizer, click en **Distribute App**
-4. Selecciona **App Store Connect**
-5. Sigue el asistente
-6. Se subirá automáticamente a App Store Connect
-
-#### 5. Subir a App Store
-
-1. Ve a https://appstoreconnect.apple.com
-2. Crea nueva app
-3. Completa metadatos (descripción, capturas, etc.)
-4. Selecciona el build subido
-5. Envía a revisión
-
-**Tiempo de revisión**: 1-3 días típicamente
-
-### Alternativa: Expo Application Services (EAS)
-
-Si prefieres **no** usar Android Studio/Xcode, puedes usar **EAS Build** de Expo:
-
-```bash
-# Instalar EAS CLI
-npm install -g eas-cli
-
-# Login
-eas login
-
-# Configurar proyecto
-eas build:configure
-
-# Build para Android
-eas build --platform android
-
-# Build para iOS (si tienes cuenta de Apple Developer)
-eas build --platform ios
-```
-
-**Ventaja**: Compila en la nube sin necesidad de Android Studio o Mac.
-
----
-
 ## 🔐 Variables de Entorno
 
 ### Backend (Railway)
@@ -691,27 +543,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - [ ] Probar subida de archivos
 - [ ] Migrar archivos existentes (si los hay)
 
-### App Móvil (Opcional)
-
-#### Android
-- [ ] Actualizar API_URL a producción
-- [ ] Build: `npm run build:mobile`
-- [ ] Abrir Android Studio: `npx cap open android`
-- [ ] Generar Signed Bundle (AAB)
-- [ ] Crear cuenta en Google Play Console ($25 USD)
-- [ ] Subir AAB y completar información
-- [ ] Enviar a revisión
-
-#### iOS
-- [ ] Cuenta Apple Developer ($99 USD/año)
-- [ ] Build y sincronizar: `npm run build:mobile`
-- [ ] Abrir Xcode: `npx cap open ios`
-- [ ] Configurar signing automático
-- [ ] Archivar app
-- [ ] Subir a App Store Connect
-- [ ] Completar metadatos
-- [ ] Enviar a revisión
-
 ### Después del Deploy
 
 - [ ] Configurar dominio personalizado (opcional)
@@ -730,8 +561,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 | **Railway** | $5/mes por servicio (después de créditos) | $5 en créditos gratis |
 | **Vercel** | Gratis | 100GB bandwidth |
 | **Cloudinary** | Gratis | 25GB almacenamiento + 25GB bandwidth |
-| **Google Play** | $25 USD | Pago único |
-| **Apple Developer** | $99 USD/año | Requerido para iOS |
 
 **Total inicial mínimo**: Gratis (con límites) o ~$10-15/mes para producción real.
 
@@ -758,10 +587,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 **Solución**: Implementa Cloudinary. Railway/Vercel no persisten archivos.
 
-### App móvil no conecta al backend
-
-**Solución**: Verifica que `API_URL` apunte a `https://sat-api.up.railway.app` y no a localhost.
-
 ---
 
 ## 📚 Recursos Adicionales
@@ -769,9 +594,6 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 - **Railway Docs**: https://docs.railway.app
 - **Vercel Docs**: https://vercel.com/docs
 - **Cloudinary Docs**: https://cloudinary.com/documentation
-- **Capacitor Docs**: https://capacitorjs.com/docs
-- **Google Play Console**: https://play.google.com/console
-- **App Store Connect**: https://appstoreconnect.apple.com
 
 ---
 

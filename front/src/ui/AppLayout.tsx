@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { Outlet, NavLink } from "react-router-dom";
-import { Capacitor } from "@capacitor/core";
 import { useAuth } from "../context/AuthContext";
 import { useSettings } from "../hooks/useSettings";
 import WorkspaceSelector from "./WorkspaceSelector";
@@ -9,15 +8,6 @@ export default function AppLayout() {
   const { user, logout } = useAuth();
   const { data: settings } = useSettings();
   const [sidebarOpen, setSidebarOpen] = useState(false);
-
-  // En móvil para clientes, no mostrar sidebar (tienen su propio layout)
-  const isMobile = Capacitor.isNativePlatform();
-  const isClient = user?.role === 'client';
-
-  // Si es cliente en móvil, renderizar solo el contenido
-  if (isMobile && isClient) {
-    return <Outlet />;
-  }
 
   return (
     <div className="min-h-screen flex bg-slate-900">

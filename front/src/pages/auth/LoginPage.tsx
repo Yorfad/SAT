@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { detectTenant } from "../../lib/tenant";
 
 export default function LoginPage() {
   const nav = useNavigate();
@@ -9,7 +8,6 @@ export default function LoginPage() {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [tenant, setTenant] = useState(detectTenant() ?? "");
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
@@ -18,9 +16,8 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setErr(null);
-    setTenant(tenant);
     try {
-      await login(email, password, tenant || undefined);
+      await login(email, password);
       nav(loc.state?.from?.pathname ?? "/");
     } catch (error: any) {
       const response = error?.response?.data;
@@ -59,27 +56,6 @@ export default function LoginPage() {
 
           {/* Formulario */}
           <form onSubmit={onSubmit} className="px-8 py-8 space-y-6">
-            {/* Tenant Input */}
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-2">
-                Negocio
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <svg className="h-5 w-5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
-                  </svg>
-                </div>
-                <input
-                  type="text"
-                  value={tenant}
-                  onChange={(e) => setTenant(e.target.value)}
-                  placeholder="acme"
-                  className="w-full pl-10 pr-4 py-3 bg-slate-700 border border-slate-600 text-slate-200 placeholder-slate-400 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-transparent transition-all outline-none"
-                />
-              </div>
-            </div>
-
             {/* Email Input */}
             <div>
               <label className="block text-sm font-medium text-slate-300 mb-2">

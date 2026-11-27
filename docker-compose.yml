@@ -56,8 +56,6 @@ services:
       DB_USER: ${DB_USER:-root}
       DB_PASSWORD: ${DB_ROOT_PASSWORD:-admin123}
       DB_DATABASE: ${DB_DATABASE:-sat_acme}
-      # Tenants
-      TENANTS: ${TENANTS:-{"acme":{"database":"sat_acme"}}}
       # JWT
       JWT_SECRET: ${JWT_SECRET:-cambiame_en_produccion_123456789}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-7d}

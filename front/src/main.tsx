@@ -3,7 +3,6 @@ import ReactDOM from 'react-dom/client';
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
-import { Capacitor } from '@capacitor/core';
 
 import AppLayout from './ui/AppLayout';
 import Protected from './ui/Protected';
@@ -22,7 +21,6 @@ import HistorialPage from './pages/admin/HistorialPage';
 import ServicesPage from './pages/admin/ServicesPage';
 import BundlesPage from './pages/admin/BundlesPage';
 import ClientDashboard from './pages/client/ClientDashboard';
-import ClientMobileApp from './pages/client/ClientMobileApp';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import FinancialManagementPage from './pages/admin/FinancialManagementPage';
 import WorkspacesPage from './pages/admin/WorkspacesPage';
@@ -35,15 +33,11 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
 import './index.css';
 
-// Detectar si es app móvil
-const isNativePlatform = Capacitor.isNativePlatform();
-
-// Redirección inteligente según rol y plataforma
+// Redirección inteligente según rol
 function IndexRedirect() {
   const { user } = useAuth();
   if (!user) {
-    // En app móvil, ir directo al login de clientes
-    return <Navigate to={isNativePlatform ? "/client/login" : "/login"} replace />;
+    return <Navigate to="/login" replace />;
   }
   if (user.role === 'client') return <Navigate to="/client/dashboard" replace />;
   // admin/employee por defecto a tareas
@@ -51,8 +45,7 @@ function IndexRedirect() {
 }
 
 const router = createBrowserRouter([
-  // En móvil, /login redirige a ClientLoginPage
-  { path: '/login', element: isNativePlatform ? <ClientLoginPage /> : <LoginPage /> },
+  { path: '/login', element: <LoginPage /> },
   { path: '/client/login', element: <ClientLoginPage /> },
   { path: '/client/register', element: <ClientRegisterPage /> },
   // Páginas de recuperación de contraseña (públicas)
@@ -190,12 +183,11 @@ const router = createBrowserRouter([
         ),
       },
 
-      // Cliente - En móvil usa ClientMobileApp, en web usa ClientDashboard
       {
         path: 'client/dashboard',
         element: (
           <Protected roles={['client']}>
-            {isNativePlatform ? <ClientMobileApp /> : <ClientDashboard />}
+            <ClientDashboard />
           </Protected>
         ),
       },

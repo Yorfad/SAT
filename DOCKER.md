@@ -194,24 +194,10 @@ docker-compose logs --tail=100 backend
 
 ---
 
-## Multi-tenant (Múltiples empresas)
+## Workspaces (separación dentro del sistema)
 
-El sistema soporta múltiples bases de datos (tenants):
-
-```env
-# En .env
-TENANTS={"acme":{"database":"sat_acme"},"solis":{"database":"sat_solis"}}
-```
-
-Cada tenant accede con su subdominio:
-- `acme.tudominio.com` → usa `sat_acme`
-- `solis.tudominio.com` → usa `sat_solis`
-
----
-
-## Workspaces (Separación dentro de un tenant)
-
-Dentro de cada base de datos, puedes crear workspaces para separar:
+El sistema es una instancia aislada (una sola base de datos, `DB_DATABASE` en `.env`).
+Dentro de esa base de datos, puedes crear workspaces para separar:
 - Clientes por empresa
 - Empleados asignados
 - Servicios específicos
@@ -225,13 +211,12 @@ Los servicios marcados como "globales" están disponibles en todos los workspace
 
 ### Crear backup
 ```bash
-docker exec sat_mysql mysqldump -u root -padmin123 sat_acme > backup_acme.sql
-docker exec sat_mysql mysqldump -u root -padmin123 sat_solis > backup_solis.sql
+docker exec sat_mysql mysqldump -u root -padmin123 sat_acme > backup.sql
 ```
 
 ### Restaurar backup
 ```bash
-docker exec -i sat_mysql mysql -u root -padmin123 sat_acme < backup_acme.sql
+docker exec -i sat_mysql mysql -u root -padmin123 sat_acme < backup.sql
 ```
 
 ---
@@ -283,11 +268,9 @@ Cada workspace tiene un código único de 4 dígitos para que los clientes se re
 
 2. **Flujo de registro**:
    - El admin dice al cliente: "Usa el código 0071 para registrarte"
-   - El cliente abre la app móvil y va a "Registrarse"
+   - El cliente abre el portal web y va a "Registrarse"
    - Ingresa el código de 4 dígitos
-   - El sistema detecta automáticamente:
-     - A qué tenant (empresa) pertenece
-     - A qué workspace se asignará
+   - El sistema detecta automáticamente a qué workspace se asignará
    - El cliente completa sus datos y queda registrado
 
 3. **Auto-aprobación**: Si el workspace tiene `auto_approve_registration = TRUE`, el cliente puede usar la app inmediatamente. Si no, requiere aprobación del admin.
@@ -310,8 +293,6 @@ Content-Type: application/json
 # Respuesta
 {
   "valid": true,
-  "tenant": "acme",
-  "tenantName": "ACME",
   "workspaceId": 1,
   "workspaceName": "General",
   "autoApprove": true
@@ -345,7 +326,7 @@ FROM workspaces;
 
 ### Notas técnicas
 
-- Los códigos son únicos a nivel global (no solo dentro del tenant)
+- Los códigos son únicos a nivel global (no solo dentro del workspace)
 - Se generan automáticamente al crear un workspace
 - No hay límite de usos por código (a diferencia del sistema antiguo de invitation_codes)
 - El código nunca expira

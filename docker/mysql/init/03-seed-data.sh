@@ -13,14 +13,13 @@ echo "==========================================="
 # Hash de password123 generado con bcryptjs
 ADMIN_PASSWORD_HASH='\$2a\$10\$HLw4VW7.r0RyP4/kHGgXqOY7/g9NqH9nEJu5Qg5gqVk6kqYPrVPpO'
 
-# Array de bases de datos
-databases=("sat_acme" "sat_solis")
+# Instancia aislada: una sola base de datos
+db="$MYSQL_DATABASE"
 
-for db in "${databases[@]}"; do
-    echo ""
-    echo "Insertando datos en: $db"
+echo ""
+echo "Insertando datos en: $db"
 
-    mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$db" << EOSQL
+mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$db" << EOSQL
 
     -- ============================================
     -- 1. Insertar páginas del sistema
@@ -158,8 +157,7 @@ for db in "${databases[@]}"; do
 
 EOSQL
 
-    echo "Datos insertados en $db"
-done
+echo "Datos insertados en $db"
 
 echo ""
 echo "==========================================="

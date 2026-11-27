@@ -6,7 +6,6 @@ import { env } from "../config/env";
 import { WorkspaceService } from "../services/workspace.service";
 import { ClientService } from "../services/client.service";
 import { PermissionService } from "../services/permission.service";
-import { getAllTenantPools } from "../config/database";
 
 // Función para generar contraseña aleatoria segura
 function generateSecurePassword(length: number = 8): string {
@@ -407,96 +406,6 @@ export async function clientRegister(req: Request, res: Response) {
     }
     throw e;
   }
-}
-
-
-/**
- * Login para clientes móviles SIN requerir tenant
- * Busca el NIT en TODOS los tenants configurados
- */
-export async function mobileClientLogin(req: Request, res: Response) {
-  const { nit, password } = req.body;
-
-  if (!nit || !password) {
-    return res.status(400).json({ message: "NIT y contraseña son requeridos" });
-  }
-
-  const tenantPools = getAllTenantPools();
-
-  // Buscar el cliente en todos los tenants
-  for (const { slug, pool } of tenantPools) {
-    try {
-      const [rows] = await pool.query(
-        `SELECT u.id, u.email, u.password_hash, u.full_name, u.role, u.nit, u.is_active,
-                u.deactivation_reason, u.deactivated_at,
-                cp.overall_rating, cp.workspace_id, cp.phone_number
-         FROM users u
-         LEFT JOIN clients_profiles cp ON cp.user_id = u.id
-         WHERE u.nit = ? AND u.role = 'client'
-         LIMIT 1`,
-        [nit]
-      );
-      const u = (rows as any[])[0];
-
-      if (!u) continue; // No encontrado en este tenant, seguir buscando
-
-      // Encontrado! Verificar contraseña
-      const ok = await bcrypt.compare(password, u.password_hash);
-      if (!ok) {
-        return res.status(401).json({ message: "NIT o contraseña incorrectos" });
-      }
-
-      // Verificar si está activo
-      if (!u.is_active) {
-        return res.status(403).json({
-          message: "Cuenta desactivada",
-          reason: u.deactivation_reason || "Contacte al administrador",
-          deactivated_at: u.deactivated_at
-        });
-      }
-
-      const secret: Secret = env.jwtSecret;
-      const opts: SignOptions = { expiresIn: env.jwtExpiresIn };
-
-      // Obtener workspace del cliente
-      const workspaceService = new WorkspaceService(pool);
-      const primaryWorkspace = await workspaceService.getPrimaryWorkspace(u.id);
-
-      const token = jwt.sign(
-        {
-          sub: u.id,
-          role: u.role,
-          name: u.full_name,
-          tenant: slug,
-          defaultWorkspace: primaryWorkspace?.slug || null
-        },
-        secret,
-        opts
-      );
-
-      return res.json({
-        token,
-        user: {
-          id: u.id,
-          full_name: u.full_name,
-          email: u.email,
-          nit: u.nit,
-          phone_number: u.phone_number,
-          role: u.role,
-          is_active: u.is_active,
-          overall_rating: u.overall_rating,
-          workspace: primaryWorkspace
-        },
-        tenant: slug // Importante: retornar el tenant encontrado
-      });
-    } catch (err) {
-      console.error(`Error buscando en tenant ${slug}:`, err);
-      // Continuar con el siguiente tenant
-    }
-  }
-
-  // No encontrado en ningún tenant
-  return res.status(401).json({ message: "NIT o contraseña incorrectos" });
 }
 
 

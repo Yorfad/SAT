@@ -9,7 +9,7 @@ export default function ClientRegisterPage() {
   // Estados
   const [step, setStep] = useState<'code' | 'form' | 'success' | 'pending'>('code');
   const [code, setCode] = useState(['', '', '', '']);
-  const [tenantInfo, setTenantInfo] = useState<{ tenant: string; tenantName: string } | null>(null);
+  const [workspaceInfo, setWorkspaceInfo] = useState<{ workspaceName: string } | null>(null);
   const [formData, setFormData] = useState({
     fullName: '',
     nit: '',
@@ -72,9 +72,8 @@ export default function ClientRegisterPage() {
       const data = await res.json();
 
       if (data.valid) {
-        setTenantInfo({
-          tenant: data.tenant,
-          tenantName: data.tenantName
+        setWorkspaceInfo({
+          workspaceName: data.workspaceName
         });
         setStep('form');
       } else {
@@ -251,8 +250,8 @@ export default function ClientRegisterPage() {
         <div className="bg-slate-800 rounded-2xl shadow-2xl overflow-hidden border border-slate-700">
           <div className="bg-gradient-to-r from-orange-600 to-amber-600 px-8 py-6 text-center">
             <h1 className="text-2xl font-bold text-white mb-1">Crear Cuenta</h1>
-            {tenantInfo && (
-              <p className="text-orange-100 text-sm">{tenantInfo.tenantName}</p>
+            {workspaceInfo?.workspaceName && (
+              <p className="text-orange-100 text-sm">{workspaceInfo.workspaceName}</p>
             )}
           </div>
 

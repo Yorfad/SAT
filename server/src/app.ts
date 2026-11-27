@@ -8,7 +8,6 @@ import { env } from "./config/env";
 
 import publicRoutes from "./routes/public.routes";
 import authRoutes from "./routes/auth.routes";
-import { mobileClientLogin } from "./controllers/auth.controller";
 import { publicValidateCode, publicRegisterWithCode } from "./controllers/invitation.controller";
 import clientsRoutes from "./routes/clients.routes";
 import servicesRoutes from "./routes/services.routes";
@@ -78,10 +77,6 @@ app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 app.get("/health", (_req, res) => res.json({ status: "ok", timestamp: new Date().toISOString() }));
 app.get("/api/health", (_req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
 
-
-// Login móvil de clientes: NO requiere tenant (busca en todos los tenants)
-const mobileAuthLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 50 });
-app.post("/api/auth/mobile/login", mobileAuthLimiter, mobileClientLogin);
 
 // Registro con código de invitación: NO requiere tenant (busca el código en todos los tenants)
 // IMPORTANTE: Registrar ANTES de publicRoutes para evitar conflicto con resolveTenant

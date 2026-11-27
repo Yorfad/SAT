@@ -2,14 +2,13 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react'
 import type { User, LoginResponse } from '../types'
 import api from '../lib/api'
-import { setTenant } from "../lib/tenant";
 
 type AuthCtx = {
   user: User | null
   token: string | null
   permissions: string[]
   initialized: boolean
-  login: (email: string, password: string, tenant?: string) => Promise<void>
+  login: (email: string, password: string) => Promise<void>
   setAuth: (token: string, user: User, permissions?: string[]) => void
   logout: () => void
   hasPermission: (permissionKey: string) => boolean
@@ -35,10 +34,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setInitialized(true)
   }, [])
 
-  const login = async (email: string, password: string, tenant?: string) => {
-    const resp = await api.post<LoginResponse>("/auth/login", { email, password }, {
-      headers: tenant ? { "X-Tenant": tenant } : {},
-    });
+  const login = async (email: string, password: string) => {
+    const resp = await api.post<LoginResponse>("/auth/login", { email, password });
 
     setToken(resp.data.token);
     setUser(resp.data.user);
@@ -48,7 +45,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.setItem("token", resp.data.token);
     localStorage.setItem("user", JSON.stringify(resp.data.user));
     localStorage.setItem("permissions", JSON.stringify(userPermissions));
-    if (tenant) setTenant(tenant);
   };
 
   // Para login directo (ClientLoginPage, etc.) sin llamar API desde aquí

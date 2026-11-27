@@ -570,23 +570,12 @@ async function main() {
   console.log('🚀 Starting PROVIAL Client Import (v2 - Multi-sheet merge)');
   console.log('=' .repeat(60));
 
-  // 1. Cargar configuración de tenants
-  const tenantsEnv = process.env.TENANTS;
-  if (!tenantsEnv) {
-    console.error('❌ TENANTS env var not found');
+  // 1. Cargar nombre de la base de datos
+  const dbName = process.env.DB_DATABASE;
+  if (!dbName) {
+    console.error('❌ DB_DATABASE env var not found');
     process.exit(1);
   }
-
-  let tenantsConfig;
-  try {
-    tenantsConfig = JSON.parse(tenantsEnv);
-  } catch (e) {
-    console.error('❌ Failed to parse TENANTS env var');
-    process.exit(1);
-  }
-
-  const tenantKey = Object.keys(tenantsConfig)[0];
-  const dbName = tenantsConfig[tenantKey].database;
   console.log(`\n📊 Database: ${dbName}`);
 
   // 2. Procesar todos los archivos Excel

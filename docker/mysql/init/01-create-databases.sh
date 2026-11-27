@@ -7,20 +7,15 @@
 set -e
 
 echo "==========================================="
-echo "Creando bases de datos para multi-tenant..."
+echo "Preparando base de datos (instancia aislada)..."
 echo "==========================================="
 
-# Crear base de datos adicional para tenant solis (acme se crea automáticamente)
+# La base principal (MYSQL_DATABASE) ya la crea la imagen de MariaDB automáticamente.
 mysql -u root -p"$MYSQL_ROOT_PASSWORD" <<-EOSQL
-    -- Crear base de datos para tenant solis
-    CREATE DATABASE IF NOT EXISTS sat_solis CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
-    -- Dar permisos al usuario en ambas bases de datos
-    GRANT ALL PRIVILEGES ON sat_acme.* TO '$MYSQL_USER'@'%';
-    GRANT ALL PRIVILEGES ON sat_solis.* TO '$MYSQL_USER'@'%';
+    GRANT ALL PRIVILEGES ON \`$MYSQL_DATABASE\`.* TO '$MYSQL_USER'@'%';
     FLUSH PRIVILEGES;
 
-    SELECT 'Bases de datos creadas exitosamente' AS status;
+    SELECT 'Base de datos lista' AS status;
 EOSQL
 
-echo "Bases de datos listas!"
+echo "Base de datos lista!"

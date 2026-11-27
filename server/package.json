@@ -6,7 +6,6 @@
         "dev": "ts-node-dev --respawn --transpile-only src/app.ts",
         "migrate": "ts-node src/scripts/migrate-all.ts",
         "migrate:railway": "ts-node src/scripts/migrate-railway.ts",
-        "create:tenant": "ts-node src/scripts/create-tenant.ts",
         "reset-db": "node scripts/reset-db.js",
         "build": "tsc",
         "start": "node dist/app.js"

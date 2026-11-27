@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useBrigade, useToggleChecklist, useUpdateObservations } from "../../hooks/useBrigade";
 import UploadArtifact from "../../ui/UploadArtifact"; // ya lo tienes
-import { detectTenant } from "../../lib/tenant";
 
 export default function BoardPage(){
   const { data, isLoading, isError, refetch } = useBrigade();
@@ -9,7 +8,6 @@ export default function BoardPage(){
   const updObs = useUpdateObservations();
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
   const [reveal, setReveal] = useState<Record<number, boolean>>({});
-  const tenant = detectTenant();
 
   const rows = data?.rows ?? [];
 
@@ -135,12 +133,7 @@ export default function BoardPage(){
                   <tr className="bg-slate-50">
                     <td />
                     <td colSpan={7} className="p-2">
-                      <div className="flex items-center justify-between">
-                        <strong>Checklist de servicios</strong>
-                        <span className="text-xs text-slate-500">
-                          {tenant ? `Tenant: ${tenant}` : ""}
-                        </span>
-                      </div>
+                      <strong>Checklist de servicios</strong>
                       <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2">
                         {r.checklist.length === 0 && <em className="text-slate-500">Sin ítems para este mes.</em>}
                         {r.checklist.map(item => (

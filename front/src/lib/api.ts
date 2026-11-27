@@ -1,33 +1,8 @@
 import axios from "axios";
-import { Capacitor } from "@capacitor/core";
-import { resolveTenant  } from "./tenant";
-
-// URL del servidor para app móvil
-// En desarrollo local: usar IP local del WiFi (ej: http://192.168.1.100:3001/api)
-// En producción: usar la URL de Railway
-const MOBILE_API_URL_DEV = "http://172.20.10.4:3001/api";
-const MOBILE_API_URL_PROD = "https://sat-production-2745.up.railway.app/api";
-
-// Determina si estamos en modo desarrollo o producción
-const IS_PRODUCTION = import.meta.env.PROD;
-
-// Detecta si estamos en plataforma nativa (iOS/Android)
-function isNativePlatform(): boolean {
-  try {
-    return Capacitor.isNativePlatform();
-  } catch {
-    return false;
-  }
-}
 
 // Normaliza la baseURL y evita errores si alguien configuró /api/admin o /api/client
 function computeBaseUrl(): string {
-  // En plataforma nativa, usar la URL móvil según el entorno
-  if (isNativePlatform()) {
-    return IS_PRODUCTION ? MOBILE_API_URL_PROD : MOBILE_API_URL_DEV;
-  }
-
-  // En web, usar ruta relativa para aprovechar el proxy de nginx
+  // Ruta relativa para aprovechar el proxy de nginx
   // Esto permite acceder desde cualquier IP/dominio
   const raw = (import.meta as any).env?.VITE_API_URL ?? "/api";
   // quita espacios y barras finales
@@ -46,7 +21,6 @@ function getCurrentWorkspace(): string | null {
 
 const baseURL = computeBaseUrl();
 console.log("API baseURL:", baseURL);
-console.log("isNativePlatform:", isNativePlatform());
 
 const api = axios.create({
   baseURL,
@@ -56,9 +30,6 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = localStorage.getItem("token");
   if (token) config.headers.Authorization = `Bearer ${token}`;
-
-  const tenant = resolveTenant();
-  if (tenant) config.headers['X-Tenant'] = tenant;
 
   // Agregar header de workspace
   const workspace = getCurrentWorkspace();
@@ -77,9 +48,7 @@ api.interceptors.response.use(
     if (err?.response?.status === 401 && !isLoginPage) {
       localStorage.removeItem("token");
       localStorage.removeItem("user");
-      // En móvil, redirigir al login de clientes
-      const redirectTo = isNativePlatform() ? "/client/login" : "/login";
-      window.location.href = redirectTo;
+      window.location.href = "/login";
     }
     return Promise.reject(err);
   }

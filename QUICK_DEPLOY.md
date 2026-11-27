@@ -104,49 +104,6 @@ ALLOWED_ORIGINS=https://sat-frontend.vercel.app
 
 ---
 
-## 📱 App Móvil (Opcional)
-
-### Android (30-45 minutos)
-
-```bash
-cd front
-
-# 1. Build
-npm run build:mobile
-
-# 2. Abrir Android Studio
-npx cap open android
-
-# 3. En Android Studio:
-#    - Build → Generate Signed Bundle / APK
-#    - Selecciona AAB
-#    - Crea keystore (¡guardarlo!)
-#    - Build
-
-# 4. Subir a Google Play Console (requiere $25 USD)
-```
-
-### iOS (30-45 minutos, requiere Mac)
-
-```bash
-cd front
-
-# 1. Build
-npm run build:mobile
-
-# 2. Abrir Xcode
-npx cap open ios
-
-# 3. En Xcode:
-#    - Configurar signing automático
-#    - Product → Archive
-#    - Distribute App
-
-# 4. Subir a App Store (requiere $99 USD/año)
-```
-
----
-
 ## 🆘 Problemas Comunes
 
 ### Railway: "Cannot find module"
@@ -179,8 +136,6 @@ npx cap open ios
 - [ ] CORS configurado
 - [ ] Login funciona
 - [ ] Upload de archivos funciona
-- [ ] (Opcional) App Android en Play Store
-- [ ] (Opcional) App iOS en App Store
 
 ---
 

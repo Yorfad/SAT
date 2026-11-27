@@ -3,8 +3,10 @@
  * Se ejecuta al inicio de cada mes para crear tareas basadas en client_services activos
  */
 
-import { getPoolForTenantSlug } from '../config/database';
-import { env } from '../config/env';
+import { getPool } from '../config/database';
+
+// Sistema aislado (no multi-tenant): identificador fijo usado solo para logs.
+const INSTANCE_SLUG = 'acme';
 
 interface ClientService {
   client_id: number;
@@ -20,8 +22,9 @@ interface ClientService {
 /**
  * Genera tareas para un mes específico de todos los clientes con servicios activos
  */
-export async function generateMonthlyTasks(tenantSlug: string, targetYear?: number, targetMonth?: number) {
-  const db = getPoolForTenantSlug(tenantSlug);
+export async function generateMonthlyTasks(targetYear?: number, targetMonth?: number) {
+  const tenantSlug = INSTANCE_SLUG;
+  const db = getPool();
   const currentDate = new Date();
 
   // Usar mes/año actual si no se especifican
@@ -183,18 +186,13 @@ export async function generateMonthlyTasks(tenantSlug: string, targetYear?: numb
 }
 
 /**
- * Genera tareas para el mes actual de todos los tenants
+ * Genera tareas para el mes actual
  */
 export async function generateTasksForAllTenants() {
-  const tenantSlugs = Object.keys(env.tenants);
-
-  for (const slug of tenantSlugs) {
-    try {
-      await generateMonthlyTasks(slug);
-    } catch (error: any) {
-      console.error(`[${slug}] Error en generación de tareas:`, error.message);
-      // Continuar con el siguiente tenant aunque falle uno
-    }
+  try {
+    await generateMonthlyTasks();
+  } catch (error: any) {
+    console.error(`[${INSTANCE_SLUG}] Error en generación de tareas:`, error.message);
   }
 }
 
@@ -202,7 +200,6 @@ export async function generateTasksForAllTenants() {
  * Genera tareas para el próximo mes (útil para ejecutar al final del mes actual)
  */
 export async function generateNextMonthTasks() {
-  const tenantSlugs = Object.keys(env.tenants);
   const now = new Date();
   const nextMonth = now.getMonth() + 2; // +1 para convertir a 1-12, +1 para mes siguiente
   const nextYear = nextMonth > 12 ? now.getFullYear() + 1 : now.getFullYear();
@@ -210,11 +207,9 @@ export async function generateNextMonthTasks() {
 
   console.log(`Generando tareas para el próximo mes: ${finalMonth}/${nextYear}`);
 
-  for (const slug of tenantSlugs) {
-    try {
-      await generateMonthlyTasks(slug, nextYear, finalMonth);
-    } catch (error: any) {
-      console.error(`[${slug}] Error en generación de tareas del próximo mes:`, error.message);
-    }
+  try {
+    await generateMonthlyTasks(nextYear, finalMonth);
+  } catch (error: any) {
+    console.error(`[${INSTANCE_SLUG}] Error en generación de tareas del próximo mes:`, error.message);
   }
 }

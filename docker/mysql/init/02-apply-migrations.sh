@@ -22,14 +22,8 @@ apply_migration() {
     }
 }
 
-# Array de bases de datos
-databases=("sat_acme" "sat_solis")
-
-for db in "${databases[@]}"; do
-    echo ""
-    echo "==========================================="
-    echo "Migrando base de datos: $db"
-    echo "==========================================="
+# Instancia aislada: una sola base de datos
+db="$MYSQL_DATABASE"
 
     # ============================================
     # MIGRACIÓN 001: Esquema inicial
@@ -587,11 +581,8 @@ for db in "${databases[@]}"; do
         WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE slug = 'general');
     " "Migración 012 - Sistema de workspaces"
 
-    echo ""
-    echo "Base de datos $db migrada exitosamente!"
-done
-
 echo ""
+echo "Base de datos $db migrada exitosamente!"
 echo "==========================================="
 echo "TODAS LAS MIGRACIONES COMPLETADAS"
 echo "==========================================="

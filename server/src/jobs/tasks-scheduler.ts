@@ -5,9 +5,11 @@
  * - Sistema completamente dinámico basado en tabla services
  */
 
-import { getPoolForTenantSlug } from '../config/database';
-import { env } from '../config/env';
+import { getPool } from '../config/database';
 import { sendTaskReminderEmail } from '../services/email.service';
+
+// Sistema aislado (no multi-tenant): identificador fijo usado solo para logs.
+const INSTANCE_SLUG = 'acme';
 
 interface Service {
   id: number;
@@ -142,8 +144,8 @@ function shouldActivateService(service: Service, currentDate: Date): { should: b
 /**
  * Procesa tareas para un tenant específico
  */
-export async function processMonthlyTasks(tenantSlug: string) {
-  const db = getPoolForTenantSlug(tenantSlug);
+export async function processMonthlyTasks(tenantSlug: string = INSTANCE_SLUG) {
+  const db = getPool();
   const currentDate = new Date();
   const dayOfMonth = currentDate.getDate();
   const currentMonth = currentDate.getMonth() + 1;
@@ -331,14 +333,8 @@ async function sendReminderEmailToStaff(
   }
 }
 
-/**
- * Ejecutar para todos los tenants configurados
- */
 export async function runAllTenantsTasks() {
-  const tenantSlugs = Object.keys(env.tenants);
-  for (const slug of tenantSlugs) {
-    await processMonthlyTasks(slug);
-  }
+  await processMonthlyTasks();
 }
 
 /**

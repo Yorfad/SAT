@@ -1,8 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import { Capacitor } from "@capacitor/core";
 import api from "../../lib/api";
-import { setTenant } from "../../lib/tenant";
 import { useAuth } from "../../context/AuthContext";
 
 export default function ClientLoginPage() {
@@ -30,17 +28,9 @@ export default function ClientLoginPage() {
     setLoading(true);
     setErr(null);
 
-    const isNative = Capacitor.isNativePlatform();
-    const endpoint = isNative ? "/auth/mobile/login" : "/auth/client/login";
-
     try {
-      const response = await api.post(endpoint, { nit, password });
-      const { token, user, tenant, mustChangePassword, passwordMessage: msg } = response.data;
-
-      // Guardar tenant si viene en la respuesta
-      if (tenant) {
-        setTenant(tenant);
-      }
+      const response = await api.post("/auth/client/login", { nit, password });
+      const { token, user, mustChangePassword, passwordMessage: msg } = response.data;
 
       // Si debe cambiar contraseña, mostrar modal
       if (mustChangePassword) {
@@ -98,15 +88,9 @@ export default function ClientLoginPage() {
       });
 
       // Ahora hacer login de nuevo con la nueva contraseña
-      const isNative = Capacitor.isNativePlatform();
-      const endpoint = isNative ? "/auth/mobile/login" : "/auth/client/login";
-      const response = await api.post(endpoint, { nit, password: newPassword });
+      const response = await api.post("/auth/client/login", { nit, password: newPassword });
 
-      const { token, user, tenant } = response.data;
-
-      if (tenant) {
-        setTenant(tenant);
-      }
+      const { token, user } = response.data;
 
       setAuth(token, user);
       nav("/client/dashboard");
