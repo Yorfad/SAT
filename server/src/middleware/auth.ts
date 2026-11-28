@@ -31,11 +31,5 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
   }
 }
 
-export function requireRoles(...roles: string[]) {
-  return (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
-    if (!user) return res.status(401).json({ message: "Unauthenticated" });
-    if (!roles.includes(user.role)) return res.status(403).json({ message: "Forbidden" });
-    next();
-  };
-}
+// Single implementation lives in rbac.ts (includes superadmin as superset of admin)
+export { requireRoles } from "./rbac";

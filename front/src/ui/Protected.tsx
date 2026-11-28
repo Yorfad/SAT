@@ -2,9 +2,9 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useEffect } from 'react'
 
-const VALID_ROLES = ['admin', 'employee', 'client'] as const;
-type Role = typeof VALID_ROLES[number];
-type Props = { children?: React.ReactNode; roles?: Role[] }
+import { isValidRole, roleAllowed, type AppRole } from '../config/navigation'
+
+type Props = { children?: React.ReactNode; roles?: readonly AppRole[] }
 
 export default function Protected({ children, roles }: Props) {
   const { user, initialized, logout } = useAuth()
@@ -12,7 +12,7 @@ export default function Protected({ children, roles }: Props) {
 
   // Si el usuario tiene un rol inválido (token viejo), hacer logout
   useEffect(() => {
-    if (user && !VALID_ROLES.includes(user.role as Role)) {
+    if (user && !isValidRole(user.role)) {
       console.warn('Rol inválido detectado, cerrando sesión:', user.role);
       logout();
     }
@@ -30,7 +30,7 @@ export default function Protected({ children, roles }: Props) {
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
 
   // Si el rol no es válido, redirigir a login (el useEffect hará logout)
-  if (!VALID_ROLES.includes(user.role as Role)) {
+  if (!isValidRole(user.role)) {
     return <Navigate to="/login" replace />
   }
 
@@ -39,8 +39,9 @@ export default function Protected({ children, roles }: Props) {
     return <Navigate to="/login" replace />
   }
 
-  // Verificar roles permitidos
-  if (roles && !roles.includes(user.role as Role)) {
+  // Verificar roles permitidos (superadmin pasa donde se permite admin).
+  // "/" redirige a la página de inicio del rol (homePathFor), así no hay bucles.
+  if (roles && !roleAllowed(user.role, roles)) {
     return <Navigate to="/" replace />
   }
 

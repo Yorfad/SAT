@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "../../lib/api";
 import { money } from "../../utils/format";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { useAuth } from "../../context/AuthContext";
+import { isSuperadmin } from "../../config/navigation";
 
 type TabType = "client-payments" | "income" | "expenses";
 
@@ -38,6 +40,10 @@ export default function FinancialManagementPage() {
   const [showAllWorkspaces, setShowAllWorkspaces] = useState(false);
   const { workspaces, currentWorkspace, setConsolidatedView, switchWorkspace } = useWorkspace();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  // Finanzas (ingresos, gastos y totales) solo para superadmin.
+  // admin y employee solo registran cobros (acción operativa) sin ver totales.
+  const canSeeFinance = isSuperadmin(user?.role);
 
   // Ref para guardar el workspace al que volver y si activamos consolidated
   const previousWorkspaceRef = useRef(currentWorkspace);
@@ -80,7 +86,7 @@ export default function FinancialManagementPage() {
       {/* Header con título y toggle */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Gestión Financiera</h1>
+          <h1 className="text-2xl font-semibold text-white">{canSeeFinance ? "Gestión Financiera" : "Cobros"}</h1>
           {showAllWorkspaces && (
             <p className="text-sm text-purple-400 mt-1 flex items-center gap-2">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -126,6 +132,7 @@ export default function FinancialManagementPage() {
               label="Pagos de Clientes"
               icon={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
             />
+            {canSeeFinance && (<>
             <Tab
               active={activeTab === "income"}
               onClick={() => setActiveTab("income")}
@@ -138,13 +145,14 @@ export default function FinancialManagementPage() {
               label="Gastos"
               icon={<svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4m16 0l-4 4m4-4l-4-4" /></svg>}
             />
+            </>)}
           </nav>
         </div>
 
         <div className="p-6">
-          {activeTab === "client-payments" && <ClientPaymentsTab showAllWorkspaces={showAllWorkspaces} />}
-          {activeTab === "income" && <IncomeTab />}
-          {activeTab === "expenses" && <ExpensesTab />}
+          {activeTab === "client-payments" && <ClientPaymentsTab showAllWorkspaces={showAllWorkspaces} showFinancialTotals={canSeeFinance} />}
+          {canSeeFinance && activeTab === "income" && <IncomeTab />}
+          {canSeeFinance && activeTab === "expenses" && <ExpensesTab />}
         </div>
       </div>
     </div>
@@ -217,7 +225,7 @@ type Invoice = {
   created_at: string;
 };
 
-function ClientPaymentsTab({ showAllWorkspaces }: { showAllWorkspaces: boolean }) {
+function ClientPaymentsTab({ showAllWorkspaces, showFinancialTotals }: { showAllWorkspaces: boolean; showFinancialTotals: boolean }) {
   const queryClient = useQueryClient();
   const [selectedClient, setSelectedClient] = useState<ClientForPayment | null>(null);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
@@ -265,9 +273,11 @@ function ClientPaymentsTab({ showAllWorkspaces }: { showAllWorkspaces: boolean }
   });
 
   // Resumen de pagos
+  // Totales agregados: solo superadmin (el endpoint responde 403 al resto)
   const { data: summary } = useQuery({
     queryKey: ["cash-payments-summary", showAllWorkspaces],
-    queryFn: async () => (await api.get("/cash-payments/summary")).data
+    queryFn: async () => (await api.get("/cash-payments/summary")).data,
+    enabled: showFinancialTotals,
   });
 
   if (isLoading) return <div className="text-slate-400">Cargando clientes...</div>;
@@ -275,7 +285,7 @@ function ClientPaymentsTab({ showAllWorkspaces }: { showAllWorkspaces: boolean }
   return (
     <div className="space-y-6">
       {/* Resumen */}
-      {summary && (
+      {showFinancialTotals && summary && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-gradient-to-br from-green-900/30 to-green-800/20 border border-green-700/50 rounded-xl p-4">
             <p className="text-sm text-green-400">Pagos del Mes</p>

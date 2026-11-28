@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { authenticateToken } from "../middleware/auth";
 import { requireRoles } from "../middleware/rbac";
+import { resolveWorkspace, loadWorkspaceId } from "../middleware/resolveWorkspace";
 import { validate } from "../middleware/validate";
 import { z } from "zod";
 import {
@@ -14,6 +15,8 @@ import {
 
 const router = Router();
 router.use(authenticateToken);
+router.use(resolveWorkspace);
+router.use(loadWorkspaceId);
 
 // Listar costos operativos
 router.get(
@@ -65,7 +68,7 @@ router.delete(
 // Obtener resumen de costos operativos
 router.get(
   "/summary",
-  requireRoles("admin", "employee"),
+  requireRoles("superadmin"), // resumen financiero: solo superadmin
   getOperationalCostsSummary
 );
 

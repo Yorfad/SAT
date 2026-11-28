@@ -1,4 +1,21 @@
 import { RequestHandler } from "express";
+import { requestScopeFilter } from "../middleware/resolveWorkspace";
+
+// Workspace efectivo de una infracción (filas antiguas sin workspace_id usan el del cliente)
+const INF_WS = "COALESCE(ci.workspace_id, cpi.workspace_id)";
+
+/** Devuelve el client_user_id de la infracción si está dentro del alcance del request, o null. */
+async function findInfractionInScope(req: any, id: string | number): Promise<number | null> {
+  const scope = requestScopeFilter(req, INF_WS);
+  const [rows]: any = await req.db.query(
+    `SELECT ci.client_user_id
+       FROM client_infractions ci
+       LEFT JOIN clients_profiles cpi ON cpi.user_id = ci.client_user_id
+      WHERE ci.id = ? AND ${scope.clause}`,
+    [id, ...scope.params]
+  );
+  return rows && rows.length > 0 ? rows[0].client_user_id : null;
+}
 
 /**
  * GET /api/infractions
@@ -46,6 +63,9 @@ export const listInfractions: RequestHandler = async (req: any, res: any) => {
     } else if (isConsolidated && accessibleIds.length > 0) {
       query += ` AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND 1=0`;
     }
 
     if (clientId) {
@@ -195,17 +215,11 @@ export const resolveInfraction: RequestHandler = async (req: any, res: any) => {
   const resolvedByUserId = req.user.id;
 
   try {
-    // Obtener el client_user_id antes de actualizar
-    const [infraction]: any = await req.db.query(
-      `SELECT client_user_id FROM client_infractions WHERE id = ?`,
-      [id]
-    );
-
-    if (!infraction || infraction.length === 0) {
+    // Obtener el client_user_id antes de actualizar (solo dentro del workspace actual)
+    const clientUserId = await findInfractionInScope(req, id);
+    if (clientUserId == null) {
       return res.status(404).json({ error: 'Infracción no encontrada' });
     }
-
-    const clientUserId = infraction[0].client_user_id;
 
     await req.db.query(
       `UPDATE client_infractions
@@ -242,7 +256,19 @@ export const deleteInfraction: RequestHandler = async (req: any, res: any) => {
   const { id } = req.params;
 
   try {
+    const clientUserId = await findInfractionInScope(req, id);
+    if (clientUserId == null) {
+      return res.status(404).json({ error: 'Infracción no encontrada' });
+    }
     await req.db.query(`DELETE FROM client_infractions WHERE id = ?`, [id]);
+    await req.db.query(
+      `UPDATE clients_profiles
+       SET active_infractions_count = (
+         SELECT COUNT(*) FROM client_infractions WHERE client_user_id = ? AND is_active = TRUE
+       )
+       WHERE user_id = ?`,
+      [clientUserId, clientUserId]
+    );
 
     res.json({ success: true, message: "Infracción eliminada correctamente" });
   } catch (error) {

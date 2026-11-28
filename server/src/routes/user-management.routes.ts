@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import * as controller from '../controllers/user-management.controller';
 import { authenticateToken } from '../middleware/auth';
+import { requireRoles } from '../middleware/rbac';
 import { resolveWorkspace, loadWorkspaceId } from '../middleware/resolveWorkspace';
 
 const router = Router();
@@ -10,16 +11,8 @@ router.use(authenticateToken);
 router.use(resolveWorkspace);
 router.use(loadWorkspaceId);
 
-// Middleware para verificar que es admin
-const requireAdmin = (req: any, res: any, next: any) => {
-  if (req.user.role !== 'admin') {
-    return res.status(403).json({ message: 'Se requieren permisos de administrador' });
-  }
-  next();
-};
-
-// Aplicar requireAdmin a todas las rutas
-router.use(requireAdmin);
+// Solo admin (superadmin también pasa: es superconjunto de admin)
+router.use(requireRoles('admin'));
 
 // ========================================
 // GESTIÓN DE USUARIOS

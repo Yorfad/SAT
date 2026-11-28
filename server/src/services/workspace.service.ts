@@ -50,7 +50,9 @@ export class WorkspaceService {
   /**
    * Verificar si un usuario tiene acceso a un workspace
    */
-  async userHasAccessToWorkspace(userId: number, workspaceId: number): Promise<boolean> {
+  async userHasAccessToWorkspace(userId: number, workspaceId: number, role?: string): Promise<boolean> {
+    // superadmin (nivel más alto del sistema) tiene acceso a todos los workspaces
+    if (role === 'superadmin') return true;
     const [rows] = await this.db.execute<RowDataPacket[]>(`
       SELECT COUNT(*) as count FROM user_workspaces
       WHERE user_id = ? AND workspace_id = ?
@@ -294,7 +296,8 @@ export class WorkspaceService {
   /**
    * Obtener IDs de workspaces accesibles por un usuario
    */
-  async getAccessibleWorkspaceIds(userId: number): Promise<number[]> {
+  async getAccessibleWorkspaceIds(userId: number, role?: string): Promise<number[]> {
+    if (role === 'superadmin') return this.getAllActiveWorkspaceIds();
     const [rows] = await this.db.execute<RowDataPacket[]>(`
       SELECT uw.workspace_id
       FROM user_workspaces uw
@@ -302,6 +305,16 @@ export class WorkspaceService {
       WHERE uw.user_id = ? AND w.is_active = TRUE
     `, [userId]);
     return rows.map(r => r.workspace_id);
+  }
+
+  /**
+   * IDs de todos los workspaces activos del sistema (alcance de superadmin)
+   */
+  async getAllActiveWorkspaceIds(): Promise<number[]> {
+    const [rows] = await this.db.execute<RowDataPacket[]>(
+      'SELECT id FROM workspaces WHERE is_active = TRUE ORDER BY id'
+    );
+    return rows.map(r => r.id);
   }
 
   /**

@@ -74,8 +74,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    * @returns true si tiene el permiso
    */
   const hasPermission = useCallback((permissionKey: string): boolean => {
-    // Admin tiene todos los permisos
-    if (user?.role === 'admin') {
+    // admin y superadmin tienen todos los permisos
+    if (user?.role === 'admin' || user?.role === 'superadmin') {
       return true;
     }
     // Verificar si tiene el permiso específico o el comodín

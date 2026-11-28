@@ -51,7 +51,7 @@ export async function loadWorkspaceId(req: Request, res: Response, next: NextFun
       const user = (req as any).user;
 
       if (user) {
-        req.accessibleWorkspaceIds = await workspaceService.getAccessibleWorkspaceIds(user.id);
+        req.accessibleWorkspaceIds = await workspaceService.getAccessibleWorkspaceIds(user.id, user.role);
       }
       return next();
     } catch (error) {
@@ -78,7 +78,7 @@ export async function loadWorkspaceId(req: Request, res: Response, next: NextFun
     // Verificar que el usuario tiene acceso al workspace
     const user = (req as any).user;
     if (user) {
-      const hasAccess = await workspaceService.userHasAccessToWorkspace(user.id, workspace.id);
+      const hasAccess = await workspaceService.userHasAccessToWorkspace(user.id, workspace.id, user.role);
       if (!hasAccess) {
         return res.status(403).json({ message: 'No tienes acceso a este workspace' });
       }
@@ -134,6 +134,18 @@ export function requireWorkspaceRole(...allowedRoles: string[]) {
 }
 
 /**
+ * IDs del alcance consolidado del request (usa los cargados por loadWorkspaceId si existen).
+ */
+export async function getScopeWorkspaceIds(req: Request): Promise<number[]> {
+  if (Array.isArray(req.accessibleWorkspaceIds)) return req.accessibleWorkspaceIds;
+  const user = (req as any).user;
+  if (!user || !req.db) return [];
+  const ids = await new WorkspaceService(req.db).getAccessibleWorkspaceIds(user.id, user.role);
+  req.accessibleWorkspaceIds = ids;
+  return ids;
+}
+
+/**
  * Helper para construir condición SQL de filtrado por workspace
  * @param isConsolidated - Si es vista consolidada
  * @param workspaceId - ID del workspace actual
@@ -162,9 +174,53 @@ export function buildWorkspaceFilter(
     };
   }
 
-  // Sin filtro (no debería ocurrir en uso normal)
+  // Alcance vacío (consolidado sin workspaces o workspace no resuelto): nunca devolver todo
   return {
-    clause: '1=1',
+    clause: '1=0',
     params: []
   };
+}
+
+
+/**
+ * Filtro de alcance del request actual sobre `columnExpr` (workspace concreto o consolidado).
+ * Nunca devuelve "sin filtro": alcance vacío => 1=0.
+ */
+export function requestScopeFilter(req: Request, columnExpr: string): { clause: string; params: any[] } {
+  return buildWorkspaceFilter(!!req.isConsolidatedView, req.workspaceId, req.accessibleWorkspaceIds, columnExpr);
+}
+
+/**
+ * Verifica que un registro (por tabla e id) esté dentro del alcance del request, usando el
+ * workspace propio del registro o, si es NULL, el del cliente asociado (clients_profiles).
+ * Devuelve la fila mínima ({ id, client_user_id }) o null si no existe / está fuera de alcance.
+ */
+export async function findRowInScope(
+  req: Request,
+  table: 'task_observations' | 'client_service_priorities' | 'client_pool',
+  id: string | number
+): Promise<{ id: number; client_user_id: number } | null> {
+  const scope = requestScopeFilter(req, 'COALESCE(t.workspace_id, cps.workspace_id)');
+  const [rows]: any = await req.db!.query(
+    `SELECT t.id, t.client_user_id
+       FROM ${table} t
+       LEFT JOIN clients_profiles cps ON cps.user_id = t.client_user_id
+      WHERE t.id = ? AND (${scope.clause} OR COALESCE(t.workspace_id, cps.workspace_id) IS NULL)`,
+    [id, ...scope.params]
+  );
+  return rows && rows.length > 0 ? rows[0] : null;
+}
+
+/**
+ * true si el cliente pertenece al alcance del request (clientes sin workspace se consideran visibles).
+ */
+export async function clientInRequestScope(req: Request, clientUserId: string | number): Promise<boolean> {
+  const scope = requestScopeFilter(req, 'cps.workspace_id');
+  const [rows]: any = await req.db!.query(
+    `SELECT u.id FROM users u
+       LEFT JOIN clients_profiles cps ON cps.user_id = u.id
+      WHERE u.id = ? AND (${scope.clause} OR cps.workspace_id IS NULL)`,
+    [clientUserId, ...scope.params]
+  );
+  return !!(rows && rows.length > 0);
 }

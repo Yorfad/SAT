@@ -36,6 +36,9 @@ export const listExternalIncomes: RequestHandler = async (req: any, res: any) =>
     } else if (isConsolidated && accessibleIds.length > 0) {
       query += ` AND ei.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND 1=0`;
     }
 
     if (year) {
@@ -92,6 +95,9 @@ export const getExternalIncomesSummary: RequestHandler = async (req: any, res: a
     } else if (isConsolidated && accessibleIds.length > 0) {
       query += ` AND workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND 1=0`;
     }
 
     if (year) {

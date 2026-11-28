@@ -10,7 +10,6 @@ import {
   removeUserFromWorkspace,
   getWorkspaceUsers,
   switchWorkspace,
-  getConsolidatedDashboard,
   listAllWorkspaces,
   getAvailableUsers
 } from '../controllers/workspace.controller';
@@ -28,8 +27,7 @@ router.get('/my', listMyWorkspaces);
 // Cambiar workspace activo
 router.post('/switch', switchWorkspace);
 
-// Dashboard consolidado (todos los workspaces)
-router.get('/dashboard/consolidated', getConsolidatedDashboard);
+// El dashboard consolidado se movió a GET /api/finance/consolidated (solo superadmin)
 
 // === Rutas de administración (solo admin) ===
 

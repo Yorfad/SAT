@@ -1,4 +1,5 @@
 import { RequestHandler } from "express";
+import { withTransaction } from "./invoice.controller";
 
 /**
  * GET /api/cash-payments/clients
@@ -27,6 +28,9 @@ export const getClientsWithBalances: RequestHandler = async (req: any, res: any)
       const placeholders = accessibleIds.map(() => '?').join(',');
       workspaceFilter = `AND uw.workspace_id IN (${placeholders})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     // Obtener clientes con sus saldos y deudas (TODOS los clientes, con o sin deuda)
@@ -109,94 +113,104 @@ export const registerCashPayment: RequestHandler = async (req: any, res: any) =>
   }
 
   try {
-    // Obtener saldo actual del cliente
-    const [clientProfile]: any = await req.db.query(`
-      SELECT account_balance FROM clients_profiles WHERE user_id = ?
-    `, [clientId]);
-
-    if (!clientProfile || clientProfile.length === 0) {
-      return res.status(404).json({ error: 'Cliente no encontrado' });
-    }
-
-    const balanceBefore = parseFloat(clientProfile[0].account_balance || 0);
-    const balanceAfter = balanceBefore + parseFloat(amount);
-
-    // Registrar el pago
-    const [result]: any = await req.db.query(`
-      INSERT INTO client_payments
-        (client_user_id, workspace_id, amount, payment_method, payment_type, notes, reference_number, registered_by_user_id, balance_before, balance_after, payment_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      clientId,
-      workspaceId || 1,
-      amount,
-      paymentMethod || 'cash',
-      paymentType || 'regular',
-      notes || null,
-      referenceNumber || null,
-      userId,
-      balanceBefore,
-      balanceAfter,
-      paymentDate || new Date().toISOString().split('T')[0]
-    ]);
-
-    // Si hay deudas y el pago NO es anticipo, aplicar a facturas pendientes
-    let remainingPayment = parseFloat(amount);
-    let appliedToInvoices = 0;
-
-    if (paymentType !== 'advance') {
-      // Obtener facturas pendientes ordenadas por fecha
-      const [pendingInvoices]: any = await req.db.query(`
-        SELECT id, total_due, amount_paid, balance
-        FROM monthly_invoices
-        WHERE client_user_id = ?
-          AND payment_status IN ('pending', 'partial', 'overdue')
-        ORDER BY invoice_year ASC, invoice_month ASC
+    // Una sola transacción: el pago (client_payments, fuente de verdad de ingresos) y su
+    // aplicación derivada a monthly_invoices quedan consistentes o no se guarda nada.
+    const outcome = await withTransaction(req.db, async (conn: any) => {
+      // Obtener saldo actual del cliente
+      const [clientProfile]: any = await conn.query(`
+        SELECT account_balance FROM clients_profiles WHERE user_id = ? FOR UPDATE
       `, [clientId]);
 
-      for (const invoice of pendingInvoices) {
-        if (remainingPayment <= 0) break;
+      if (!clientProfile || clientProfile.length === 0) {
+        return { notFound: true as const };
+      }
 
-        const invoiceBalance = parseFloat(invoice.total_due) - parseFloat(invoice.amount_paid || 0);
+      const balanceBefore = parseFloat(clientProfile[0].account_balance || 0);
+      const balanceAfter = balanceBefore + parseFloat(amount);
 
-        if (remainingPayment >= invoiceBalance) {
-          // Pago completo de esta factura
-          await req.db.query(`
-            UPDATE monthly_invoices
-            SET amount_paid = total_due,
-                balance = 0,
-                payment_status = 'paid',
-                payment_registered_by_user_id = ?,
-                payment_registered_at = NOW()
-            WHERE id = ?
-          `, [userId, invoice.id]);
-          remainingPayment -= invoiceBalance;
-          appliedToInvoices += invoiceBalance;
-        } else {
-          // Pago parcial
-          const newAmountPaid = parseFloat(invoice.amount_paid || 0) + remainingPayment;
-          await req.db.query(`
-            UPDATE monthly_invoices
-            SET amount_paid = ?,
-                balance = total_due - ?,
-                payment_status = 'partial',
-                payment_registered_by_user_id = ?,
-                payment_registered_at = NOW()
-            WHERE id = ?
-          `, [newAmountPaid, newAmountPaid, userId, invoice.id]);
-          appliedToInvoices += remainingPayment;
-          remainingPayment = 0;
+      // Registrar el pago
+      const [result]: any = await conn.query(`
+        INSERT INTO client_payments
+          (client_user_id, workspace_id, amount, payment_method, payment_type, notes, reference_number, registered_by_user_id, balance_before, balance_after, payment_date)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        clientId,
+        workspaceId || 1,
+        amount,
+        paymentMethod || 'cash',
+        paymentType || 'regular',
+        notes || null,
+        referenceNumber || null,
+        userId,
+        balanceBefore,
+        balanceAfter,
+        paymentDate || new Date().toISOString().split('T')[0]
+      ]);
+
+      // Si hay deudas y el pago NO es anticipo, aplicar a facturas pendientes
+      let remainingPayment = parseFloat(amount);
+      let appliedToInvoices = 0;
+
+      if (paymentType !== 'advance') {
+        // Obtener facturas pendientes ordenadas por fecha
+        const [pendingInvoices]: any = await conn.query(`
+          SELECT id, total_due, amount_paid, balance
+          FROM monthly_invoices
+          WHERE client_user_id = ?
+            AND payment_status IN ('pending', 'partial', 'overdue')
+          ORDER BY invoice_year ASC, invoice_month ASC
+        `, [clientId]);
+
+        for (const invoice of pendingInvoices) {
+          if (remainingPayment <= 0) break;
+
+          const invoiceBalance = parseFloat(invoice.total_due) - parseFloat(invoice.amount_paid || 0);
+
+          if (remainingPayment >= invoiceBalance) {
+            // Pago completo de esta factura
+            await conn.query(`
+              UPDATE monthly_invoices
+              SET amount_paid = total_due,
+                  balance = 0,
+                  payment_status = 'paid',
+                  payment_registered_by_user_id = ?,
+                  payment_registered_at = NOW()
+              WHERE id = ?
+            `, [userId, invoice.id]);
+            remainingPayment -= invoiceBalance;
+            appliedToInvoices += invoiceBalance;
+          } else {
+            // Pago parcial
+            const newAmountPaid = parseFloat(invoice.amount_paid || 0) + remainingPayment;
+            await conn.query(`
+              UPDATE monthly_invoices
+              SET amount_paid = ?,
+                  balance = total_due - ?,
+                  payment_status = 'partial',
+                  payment_registered_by_user_id = ?,
+                  payment_registered_at = NOW()
+              WHERE id = ?
+            `, [newAmountPaid, newAmountPaid, userId, invoice.id]);
+            appliedToInvoices += remainingPayment;
+            remainingPayment = 0;
+          }
         }
       }
+
+      // El saldo final es: saldo anterior + lo que quedó después de pagar facturas
+      const finalBalance = balanceBefore + remainingPayment;
+
+      // Actualizar saldo del cliente con el monto restante (después de aplicar a facturas)
+      await conn.query(`
+        UPDATE clients_profiles SET account_balance = ? WHERE user_id = ?
+      `, [finalBalance, clientId]);
+      return { notFound: false as const, result, finalBalance, appliedToInvoices, remainingPayment };
+    });
+
+    if (outcome.notFound) {
+      return res.status(404).json({ error: 'Cliente no encontrado' });
     }
-
-    // El saldo final es: saldo anterior + lo que quedó después de pagar facturas
-    const finalBalance = balanceBefore + remainingPayment;
-
-    // Actualizar saldo del cliente con el monto restante (después de aplicar a facturas)
-    await req.db.query(`
-      UPDATE clients_profiles SET account_balance = ? WHERE user_id = ?
-    `, [finalBalance, clientId]);
+    const { result, finalBalance, appliedToInvoices, remainingPayment } = outcome;
 
     res.json({
       success: true,
@@ -290,6 +304,9 @@ export const getPaymentsSummary: RequestHandler = async (req: any, res: any) => 
       const placeholders = accessibleIds.map(() => '?').join(',');
       workspaceFilter = `AND cp.workspace_id IN (${placeholders})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     // Filtro de fechas

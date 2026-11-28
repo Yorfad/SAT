@@ -8,7 +8,10 @@
         "migrate:railway": "ts-node src/scripts/migrate-railway.ts",
         "reset-db": "node scripts/reset-db.js",
         "build": "tsc",
-        "start": "node dist/app.js"
+        "start": "node dist/app.js",
+        "test": "vitest run",
+        "test:unit": "vitest run tests/unit",
+        "test:integration": "vitest run tests/integration"
     },
     "dependencies": {
         "@tanstack/react-query": "^5.90.5",
@@ -42,8 +45,11 @@
         "@types/node": "^20.10.6",
         "@types/node-cron": "^3.0.11",
         "@types/nodemailer": "^7.0.4",
+        "@types/supertest": "^6.0.2",
+        "supertest": "^7.0.0",
         "ts-node": "^10.9.2",
         "ts-node-dev": "^2.0.0",
-        "typescript": "^5.4.5"
+        "typescript": "^5.4.5",
+        "vitest": "^2.1.9"
     }
 }

@@ -1,4 +1,5 @@
 import { RequestHandler } from "express";
+import { withTransaction, recordInvoicePayment } from "./invoice.controller";
 
 /**
  * POST /api/payments/register/:invoiceId
@@ -10,18 +11,23 @@ export const registerPayment: RequestHandler = async (req: any, res: any) => {
   const userId = req.user.id;
 
   try {
-    // Actualizar el estado del pago
-    await req.db.query(
-      `UPDATE monthly_invoices
-       SET payment_status = ?,
-           amount_paid = ?,
-           payment_registered_by_user_id = ?,
-           payment_registered_at = NOW(),
-           balance = total_due - ?,
-           observations = COALESCE(?, observations)
-       WHERE id = ?`,
-      [paymentStatus, amountPaid, userId, amountPaid, notes, invoiceId]
+    // Fuente única de ingresos: el monto se registra en client_payments y la factura se deriva
+    const result = await withTransaction(req.db, (conn) =>
+      recordInvoicePayment(conn, {
+        invoiceId,
+        newAmountPaid: Number(amountPaid),
+        userId,
+        paymentStatus,
+        notes: notes ?? null,
+        fallbackWorkspaceId: req.workspaceId ?? null,
+      })
     );
+    if (!result.found) {
+      return res.status(404).json({ error: 'Factura no encontrada' });
+    }
+    if (notes) {
+      await req.db.query(`UPDATE monthly_invoices SET observations = ? WHERE id = ?`, [notes, invoiceId]);
+    }
 
     // Si el pago es completo, resolver cualquier infracción relacionada
     if (paymentStatus === 'paid') {
@@ -66,6 +72,9 @@ export const getPendingPayments: RequestHandler = async (req: any, res: any) => 
     } else if (isConsolidated && accessibleIds.length > 0) {
       workspaceFilter = `AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     const [rows] = await req.db.query(

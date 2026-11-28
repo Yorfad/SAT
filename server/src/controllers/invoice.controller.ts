@@ -82,21 +82,111 @@ export async function createMonthlyInvoice(req: any, res: any) {
 }
 
 
+/**
+ * Run `fn` inside a DB transaction when the pool supports it (mysql2 Pool).
+ */
+export async function withTransaction<T>(db: any, fn: (conn: any) => Promise<T>): Promise<T> {
+  if (!db || typeof db.getConnection !== "function") return fn(db);
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const out = await fn(conn);
+    await conn.commit();
+    return out;
+  } catch (err) {
+    try { await conn.rollback(); } catch { /* ignore */ }
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+/**
+ * Single source of truth for income: client_payments.
+ * Sets an invoice's amount_paid and records the difference as a client_payments row
+ * (negative difference = correction). monthly_invoices.amount_paid/balance/payment_status
+ * are derived values kept consistent in the same transaction.
+ * Must be called with a connection inside a transaction (see withTransaction).
+ */
+export async function recordInvoicePayment(
+  conn: any,
+  opts: {
+    invoiceId: number | string;
+    newAmountPaid: number;
+    userId: number;
+    paymentStatus?: string;
+    notes?: string | null;
+    fallbackWorkspaceId?: number | null;
+    paymentMethod?: string;
+  }
+): Promise<{ found: boolean; delta: number; paymentId: number | null }> {
+  const [rows]: any = await conn.query(
+    `SELECT mi.id, mi.total_due, mi.amount_paid, mi.client_user_id, mi.workspace_id,
+            cp.account_balance, cp.workspace_id AS profile_workspace_id
+       FROM monthly_invoices mi
+       LEFT JOIN clients_profiles cp ON cp.user_id = mi.client_user_id
+      WHERE mi.id = ? FOR UPDATE`,
+    [opts.invoiceId]
+  );
+  const inv = rows?.[0];
+  if (!inv) return { found: false, delta: 0, paymentId: null };
+
+  const totalDue = Number(inv.total_due);
+  const current = Number(inv.amount_paid || 0);
+  const target = Number(opts.newAmountPaid);
+  const delta = Math.round((target - current) * 100) / 100;
+  let paymentId: number | null = null;
+
+  if (delta !== 0) {
+    const balance = Number(inv.account_balance || 0);
+    const workspaceId = inv.workspace_id ?? opts.fallbackWorkspaceId ?? inv.profile_workspace_id ?? 1;
+    const [r]: any = await conn.query(
+      `INSERT INTO client_payments
+         (client_user_id, workspace_id, amount, payment_method, payment_type, notes, reference_number,
+          registered_by_user_id, balance_before, balance_after, payment_date)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURDATE())`,
+      [
+        inv.client_user_id,
+        workspaceId,
+        delta,
+        opts.paymentMethod || "cash",
+        target >= totalDue ? "regular" : "partial",
+        opts.notes || (delta > 0 ? `Pago aplicado a factura #${inv.id}` : `Corrección de pago en factura #${inv.id}`),
+        `INV-${inv.id}`,
+        opts.userId,
+        balance,
+        balance,
+      ]
+    );
+    paymentId = r?.insertId ?? null;
+  }
+
+  const status = opts.paymentStatus || computeStatus(totalDue, target);
+  await conn.query(
+    `UPDATE monthly_invoices
+        SET amount_paid = ?, balance = ?, payment_status = ?,
+            payment_registered_by_user_id = ?, payment_registered_at = NOW()
+      WHERE id = ?`,
+    [target, totalDue - target, status, opts.userId, inv.id]
+  );
+  return { found: true, delta, paymentId };
+}
+
 export async function updateInvoicePayments(req: Request, res: Response) {
-const { invoiceId } = req.params;
-const { amount_paid } = req.body;
+  const { invoiceId } = req.params;
+  const { amount_paid } = req.body;
+  const me = (req as any).user;
 
-
-const [[row]]: any = await req.db!.query(`SELECT total_due FROM monthly_invoices WHERE id=?`, [invoiceId]);
-if (!row) return res.status(404).json({ message: "Factura no encontrada" });
-
-
-const balance = Number(row.total_due) - Number(amount_paid);
-const payment_status = computeStatus(Number(row.total_due), Number(amount_paid));
-
-
-await req.db!.query(`UPDATE monthly_invoices SET amount_paid=?, balance=?, payment_status=? WHERE id=?`, [amount_paid, balance, payment_status, invoiceId]);
-res.json({ ok: true });
+  const result = await withTransaction(req.db!, (conn) =>
+    recordInvoicePayment(conn, {
+      invoiceId,
+      newAmountPaid: Number(amount_paid),
+      userId: me.sub,
+      fallbackWorkspaceId: req.workspaceId ?? null,
+    })
+  );
+  if (!result.found) return res.status(404).json({ message: "Factura no encontrada" });
+  res.json({ ok: true, paymentId: result.paymentId });
 }
 
 export async function uploadInvoiceFile(req: any, res: any) {
@@ -134,6 +224,7 @@ if (me.role === "client" && Number(me.sub) !== Number(file.client_user_id)) retu
 
 
 const abs = resolveUploadPath(file.file_path);
+if (!abs) return res.status(400).json({ message: "Ruta de archivo inválida" });
 if (!fs.existsSync(abs)) return res.status(410).json({ message: "Archivo no disponible" });
 res.setHeader("Content-Disposition", `attachment; filename="${file.file_name}"`);
 fs.createReadStream(abs).pipe(res);

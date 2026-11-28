@@ -46,6 +46,9 @@ export const listClients: RequestHandler = async (req: any, res: any) => {
     } else if (isConsolidated && accessibleIds.length > 0) {
       query += ` AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND 1=0`;
     }
 
     if (sede) {
@@ -247,6 +250,9 @@ export const getFilterOptions: RequestHandler = async (req: any, res: any) => {
     } else if (isConsolidated && accessibleIds.length > 0) {
       workspaceFilter = `AND workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       wsParams.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     const [sedes] = await req.db.query(

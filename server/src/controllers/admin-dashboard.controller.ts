@@ -1,98 +1,133 @@
 import { RequestHandler } from "express";
-import { WorkspaceService } from "../services/workspace.service";
+import { getScopeWorkspaceIds } from "../middleware/resolveWorkspace";
 
 /**
- * Helper para construir filtro de workspace para queries
+ * Convenciones financieras (fuente única de verdad):
+ * - Ingresos = montos efectivamente registrados como pagados en `client_payments` (por payment_date).
+ *   monthly_invoices.amount_paid es un valor derivado y NO se suma a los ingresos.
+ * - Costos operativos (service_operational_costs.cost_amount) se restan una sola vez (pasivos).
+ * - Gastos recurrentes activos cuentan en cada mes desde su inicio.
  */
-function getWorkspaceFilterSQL(
+
+/**
+ * Helper para construir filtro de workspace para queries.
+ * Alcance vacío (consolidado sin workspaces o sin workspace resuelto) => AND 1=0 (nunca sin filtro).
+ * `columnExpr` permite usar una expresión completa (p.ej. COALESCE(mi.workspace_id, cpw.workspace_id)).
+ */
+export function getWorkspaceFilterSQL(
   isConsolidated: boolean | undefined,
   workspaceId: number | null | undefined,
   accessibleIds: number[] | undefined,
   tableAlias: string = '',
-  includeShared: boolean = false
+  includeShared: boolean = false,
+  columnExpr?: string
 ): { sql: string; params: any[] } {
   const prefix = tableAlias ? `${tableAlias}.` : '';
+  const col = columnExpr || `${prefix}workspace_id`;
 
   if (!isConsolidated && workspaceId) {
     if (includeShared) {
       // Incluir items del workspace actual + items compartidos (is_shared = TRUE)
-      return { sql: `AND (${prefix}workspace_id = ? OR ${prefix}is_shared = TRUE)`, params: [workspaceId] };
+      return { sql: `AND (${col} = ? OR ${prefix}is_shared = TRUE)`, params: [workspaceId] };
     }
-    return { sql: `AND ${prefix}workspace_id = ?`, params: [workspaceId] };
+    return { sql: `AND ${col} = ?`, params: [workspaceId] };
   }
 
   if (isConsolidated && accessibleIds && accessibleIds.length > 0) {
     const placeholders = accessibleIds.map(() => '?').join(',');
     if (includeShared) {
-      return { sql: `AND (${prefix}workspace_id IN (${placeholders}) OR ${prefix}is_shared = TRUE)`, params: accessibleIds };
+      return { sql: `AND (${col} IN (${placeholders}) OR ${prefix}is_shared = TRUE)`, params: accessibleIds };
     }
-    return { sql: `AND ${prefix}workspace_id IN (${placeholders})`, params: accessibleIds };
+    return { sql: `AND ${col} IN (${placeholders})`, params: accessibleIds };
   }
 
-  return { sql: '', params: [] };
+  return { sql: 'AND 1=0', params: [] };
+}
+
+/** Workspace efectivo de una factura (las generadas por el scheduler pueden no tener workspace_id). */
+const INVOICE_WS = 'COALESCE(mi.workspace_id, cpw.workspace_id)';
+const INVOICE_WS_JOIN = 'LEFT JOIN clients_profiles cpw ON cpw.user_id = mi.client_user_id';
+/** Workspace efectivo de un costo operativo (filas antiguas sin workspace_id usan el del cliente). */
+const SOC_WS = 'COALESCE(soc.workspace_id, cps.workspace_id)';
+const SOC_WS_JOIN = 'LEFT JOIN clients_profiles cps ON cps.user_id = soc.client_user_id';
+
+/** Lista de los 12 meses consecutivos que terminan en (year, month). */
+export function lastTwelveMonths(year: number, month: number): Array<{ year: number; month: number; key: string }> {
+  const out: Array<{ year: number; month: number; key: string }> = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(Date.UTC(year, month - 1 - i, 1));
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    out.push({ year: y, month: m, key: `${y}-${String(m).padStart(2, '0')}` });
+  }
+  return out;
+}
+
+/** Primer día (YYYY-MM-DD) del mes indicado; acepta meses fuera de rango (se normalizan). */
+export function firstDayOf(year: number, month: number): string {
+  const d = new Date(Date.UTC(year, month - 1, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-01`;
+}
+
+function parsePeriod(req: any): { year: number; month: number } {
+  const now = new Date();
+  const y = parseInt(req.query.year);
+  const m = parseInt(req.query.month);
+  return {
+    year: Number.isFinite(y) && y > 1999 ? y : now.getFullYear(),
+    month: Number.isFinite(m) && m >= 1 && m <= 12 ? m : now.getMonth() + 1,
+  };
+}
+
+function todayISO(): string {
+  return new Date().toISOString().split('T')[0];
 }
 
 /**
  * GET /api/admin/dashboard/summary
- * Obtener resumen completo del dashboard con ganancias reales
+ * Resumen del periodo: ingresos (client_payments) + externos - gastos - costos operativos.
  */
 export const getDashboardSummary: RequestHandler = async (req: any, res: any) => {
-  const { year, month } = req.query;
-  const currentYear = year ? parseInt(year) : new Date().getFullYear();
-  const currentMonth = month ? parseInt(month) : new Date().getMonth() + 1;
+  const { year: currentYear, month: currentMonth } = parsePeriod(req);
 
-  // Obtener filtro de workspace
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
-
-  const wsFilter = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'mi');
-  const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true); // Incluir gastos globales
-  const wsFilterSOC = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'soc');
+  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'pay');
+  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, INVOICE_WS);
+  const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true); // Incluir gastos compartidos
+  const wsFilterSOC = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, SOC_WS);
   const wsFilterUsers = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
   const wsFilterInfractions = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '');
   const wsFilterExternal = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'ei');
 
+  const periodStart = firstDayOf(currentYear, currentMonth);
+  const periodEnd = firstDayOf(currentYear, currentMonth + 1);
+
   try {
     // ========== ACTIVOS (INGRESOS REALES) ==========
 
-    // 1. Ingresos por servicios pagados en el mes
+    // 1. Ingresos por pagos registrados en el mes (fuente única: client_payments)
     const [paidServices]: any = await req.db.query(
-      `SELECT
-        COALESCE(SUM(mi.amount_paid), 0) as total_paid
-       FROM monthly_invoices mi
-       WHERE mi.invoice_year = ? AND mi.invoice_month = ?
-       AND mi.payment_status IN ('paid', 'partial')
-       ${wsFilter.sql}`,
-      [currentYear, currentMonth, ...wsFilter.params]
+      `SELECT COALESCE(SUM(pay.amount), 0) as total_paid
+       FROM client_payments pay
+       WHERE pay.payment_date >= ? AND pay.payment_date < ?
+       ${wsFilterPayments.sql}`,
+      [periodStart, periodEnd, ...wsFilterPayments.params]
     );
 
-    // 2. Ingresos por costos operativos con ganancia (ej: libros, omisos)
-    const [operationalProfits]: any = await req.db.query(
-      `SELECT
-        COALESCE(SUM(soc.profit_amount), 0) as total_profit
-       FROM service_operational_costs soc
-       WHERE YEAR(soc.cost_date) = ? AND MONTH(soc.cost_date) = ?
-       ${wsFilterSOC.sql}`,
-      [currentYear, currentMonth, ...wsFilterSOC.params]
-    );
-
-    // 3. Ingresos externos (otros negocios, inversiones, etc.)
+    // 2. Ingresos externos (otros negocios, inversiones, etc.)
     const [externalIncomes]: any = await req.db.query(
       `SELECT
         COALESCE(SUM(ei.amount), 0) as total_external
        FROM external_incomes ei
-       WHERE YEAR(ei.income_date) = ? AND MONTH(ei.income_date) = ?
+       WHERE ei.income_date >= ? AND ei.income_date < ?
        ${wsFilterExternal.sql}`,
-      [currentYear, currentMonth, ...wsFilterExternal.params]
+      [periodStart, periodEnd, ...wsFilterExternal.params]
     );
 
-    const totalActivos = Number(paidServices[0].total_paid || 0) + Number(operationalProfits[0].total_profit || 0) + Number(externalIncomes[0].total_external || 0);
+    const totalActivos = Number(paidServices[0].total_paid || 0) + Number(externalIncomes[0].total_external || 0);
 
     // ========== PASIVOS (GASTOS) ==========
 
@@ -120,14 +155,14 @@ export const getDashboardSummary: RequestHandler = async (req: any, res: any) =>
       [currentYear, currentYear, currentMonth, ...wsFilterExpenses.params]
     );
 
-    // 3. Costos operativos de servicios (gastos en omisos, libros, etc.)
+    // 3. Costos operativos de servicios (se restan una sola vez)
     const [operationalCosts]: any = await req.db.query(
       `SELECT
         COALESCE(SUM(soc.cost_amount), 0) as total_costs
-       FROM service_operational_costs soc
-       WHERE YEAR(soc.cost_date) = ? AND MONTH(soc.cost_date) = ?
+       FROM service_operational_costs soc ${SOC_WS_JOIN}
+       WHERE soc.cost_date >= ? AND soc.cost_date < ?
        ${wsFilterSOC.sql}`,
-      [currentYear, currentMonth, ...wsFilterSOC.params]
+      [periodStart, periodEnd, ...wsFilterSOC.params]
     );
 
     const totalPasivos = Number(oneTimeExpenses[0].total || 0) + Number(recurringExpenses[0].total || 0) + Number(operationalCosts[0].total_costs || 0);
@@ -140,9 +175,10 @@ export const getDashboardSummary: RequestHandler = async (req: any, res: any) =>
       `SELECT
         COALESCE(SUM(mi.balance), 0) as total_debt
        FROM monthly_invoices mi
+       ${INVOICE_WS_JOIN}
        WHERE mi.payment_status IN ('pending', 'partial', 'overdue', 'deferred_next_month')
-       ${wsFilter.sql}`,
-      [...wsFilter.params]
+       ${wsFilterInvoices.sql}`,
+      [...wsFilterInvoices.params]
     );
 
     // ========== CLIENTES AL DÍA ==========
@@ -150,10 +186,11 @@ export const getDashboardSummary: RequestHandler = async (req: any, res: any) =>
       `SELECT
         COUNT(DISTINCT mi.client_user_id) as count
        FROM monthly_invoices mi
+       ${INVOICE_WS_JOIN}
        WHERE mi.invoice_year = ? AND mi.invoice_month = ?
        AND mi.payment_status = 'paid'
-       ${wsFilter.sql}`,
-      [currentYear, currentMonth, ...wsFilter.params]
+       ${wsFilterInvoices.sql}`,
+      [currentYear, currentMonth, ...wsFilterInvoices.params]
     );
 
     // ========== TOTAL CLIENTES ACTIVOS ==========
@@ -192,34 +229,38 @@ export const getDashboardSummary: RequestHandler = async (req: any, res: any) =>
       [...wsFilterUsers.params]
     );
 
-    // ========== INGRESOS POR MES (últimos 12 meses) ==========
-    const [incomeByMonth] = await req.db.query(
-      `SELECT
-        CONCAT(mi.invoice_year, '-', LPAD(mi.invoice_month, 2, '0')) as month,
-        COALESCE(SUM(mi.amount_paid), 0) as income
-       FROM monthly_invoices mi
-       WHERE mi.invoice_year >= ? - 1
-       AND mi.payment_status IN ('paid', 'partial')
-       ${wsFilter.sql}
-       GROUP BY mi.invoice_year, mi.invoice_month
-       ORDER BY mi.invoice_year ASC, mi.invoice_month ASC
-       LIMIT 12`,
-      [currentYear, ...wsFilter.params]
+    // ========== INGRESOS POR MES (12 meses que terminan en el periodo) ==========
+    const months = lastTwelveMonths(currentYear, currentMonth);
+    const [incomeRows]: any = await req.db.query(
+      `SELECT YEAR(pay.payment_date) as y, MONTH(pay.payment_date) as m, COALESCE(SUM(pay.amount), 0) as income
+       FROM client_payments pay
+       WHERE pay.payment_date >= ? AND pay.payment_date < ?
+       ${wsFilterPayments.sql}
+       GROUP BY YEAR(pay.payment_date), MONTH(pay.payment_date)`,
+      [firstDayOf(months[0].year, months[0].month), periodEnd, ...wsFilterPayments.params]
     );
+    const incomeMap = new Map<string, number>();
+    for (const r of incomeRows || []) {
+      incomeMap.set(`${r.y}-${String(r.m).padStart(2, '0')}`, Number(r.income || 0));
+    }
+    const incomeByMonth = months.map((mm) => ({ month: mm.key, income: incomeMap.get(mm.key) || 0 }));
 
-    // ========== RESUMEN POR CATEGORÍA DE GASTOS ==========
+    // ========== RESUMEN POR CATEGORÍA DE GASTOS (mismo criterio que los totales) ==========
     const [expensesByCategory] = await req.db.query(
       `SELECT
         COALESCE(category, 'Sin categoría') as category,
         SUM(amount) as total
        FROM expenses
-       WHERE expense_year = ? AND expense_month = ?
-       AND is_active = TRUE
+       WHERE is_active = TRUE
+       AND (
+         (expense_type = 'one_time' AND expense_year = ? AND expense_month = ?)
+         OR (expense_type = 'monthly_recurring' AND (expense_year < ? OR (expense_year = ? AND expense_month <= ?)))
+       )
        ${wsFilterExpenses.sql}
-       GROUP BY category
+       GROUP BY COALESCE(category, 'Sin categoría')
        ORDER BY total DESC
        LIMIT 5`,
-      [currentYear, currentMonth, ...wsFilterExpenses.params]
+      [currentYear, currentMonth, currentYear, currentYear, currentMonth, ...wsFilterExpenses.params]
     );
 
     // ========== RESPUESTA ==========
@@ -241,7 +282,6 @@ export const getDashboardSummary: RequestHandler = async (req: any, res: any) =>
       breakdown: {
         activos: {
           serviciosPagados: Number(paidServices[0].total_paid || 0),
-          gananciaOperacional: Number(operationalProfits[0].total_profit || 0),
           ingresosExternos: Number(externalIncomes[0].total_external || 0)
         },
         pasivos: {
@@ -271,16 +311,11 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
   // Obtener filtro de workspace
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
-
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
   // Filtros para diferentes tablas
   const wsFilterCP = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
-  const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '');
+  const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true);
 
   try {
     // ========== INGRESOS PROYECTADOS ==========
@@ -369,27 +404,41 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
     const gananciaProyectada = totalIngresosProyectados - totalGastosProyectados;
 
     // ========== DESGLOSE DE CLIENTES Y SERVICIOS ==========
+    // Subconsultas agregadas por cliente (evita el fan-out de JOIN servicios x bundles)
     const [clientBreakdown] = await req.db.query(
       `SELECT
         u.id,
         u.full_name,
-        COUNT(DISTINCT cs.id) as services_count,
-        COUNT(DISTINCT cb.id) as bundles_count,
-        COALESCE(SUM(COALESCE(cs.custom_price, s.default_price)), 0) as individual_services_income,
-        COALESCE(SUM(DISTINCT COALESCE(cb.custom_price, sb.bundle_price)), 0) as bundle_income,
-        COALESCE(SUM(DISTINCT s2.operational_cost_amount), 0) as bundle_costs
+        COALESCE(svc.services_count, 0) as services_count,
+        COALESCE(bnd.bundles_count, 0) as bundles_count,
+        COALESCE(svc.income, 0) as individual_services_income,
+        COALESCE(bnd.income, 0) as bundle_income,
+        COALESCE(svc.op_costs, 0) as bundle_costs
        FROM users u
        LEFT JOIN clients_profiles cp ON cp.user_id = u.id
-       LEFT JOIN client_services cs ON cs.client_user_id = u.id AND cs.status = 'active'
-       LEFT JOIN services s ON s.id = cs.service_id
-       LEFT JOIN client_bundles cb ON cb.client_user_id = u.id AND cb.status = 'active'
-       LEFT JOIN service_bundles sb ON sb.id = cb.bundle_id AND sb.is_active = TRUE
-       LEFT JOIN services s2 ON s2.id = cs.service_id AND s2.has_operational_cost = TRUE
+       LEFT JOIN (
+         SELECT cs.client_user_id,
+                COUNT(*) as services_count,
+                SUM(COALESCE(cs.custom_price, s.default_price)) as income,
+                SUM(CASE WHEN s.has_operational_cost = TRUE THEN COALESCE(s.operational_cost_amount, 0) ELSE 0 END) as op_costs
+           FROM client_services cs
+           JOIN services s ON s.id = cs.service_id
+          WHERE cs.status = 'active'
+          GROUP BY cs.client_user_id
+       ) svc ON svc.client_user_id = u.id
+       LEFT JOIN (
+         SELECT cb.client_user_id,
+                COUNT(*) as bundles_count,
+                SUM(COALESCE(cb.custom_price, sb.bundle_price)) as income
+           FROM client_bundles cb
+           JOIN service_bundles sb ON sb.id = cb.bundle_id AND sb.is_active = TRUE
+          WHERE cb.status = 'active'
+          GROUP BY cb.client_user_id
+       ) bnd ON bnd.client_user_id = u.id
        WHERE u.role = 'client'
        AND u.is_active = TRUE
        AND u.services_disabled_by_infractions = FALSE
        ${wsFilterCP.sql}
-       GROUP BY u.id, u.full_name
        ORDER BY u.full_name ASC`,
       [...wsFilterCP.params]
     );
@@ -425,22 +474,16 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
 
 /**
  * GET /api/admin/dashboard/financial-overview
- * Vista financiera más detallada para el dashboard
+ * Vista financiera mensual (ingresos desde client_payments; gastos con recurrentes por mes)
  */
 export const getFinancialOverview: RequestHandler = async (req: any, res: any) => {
   const { startYear, startMonth, endYear, endMonth } = req.query;
 
-  // Obtener filtro de workspace
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
-
-  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'mi');
+  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'pay');
   const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true);
 
   try {
@@ -453,37 +496,41 @@ export const getFinancialOverview: RequestHandler = async (req: any, res: any) =
     const eYear = endYear ? parseInt(endYear) : end.getFullYear();
     const eMonth = endMonth ? parseInt(endMonth) : end.getMonth() + 1;
 
-    // Ingresos por mes en el rango
     const [monthlyIncome] = await req.db.query(
       `SELECT
-        mi.invoice_year as year,
-        mi.invoice_month as month,
-        COALESCE(SUM(mi.amount_paid), 0) as income
-       FROM monthly_invoices mi
-       WHERE (mi.invoice_year > ? OR (mi.invoice_year = ? AND mi.invoice_month >= ?))
-       AND (mi.invoice_year < ? OR (mi.invoice_year = ? AND mi.invoice_month <= ?))
-       AND mi.payment_status IN ('paid', 'partial')
-       ${wsFilterInvoices.sql}
-       GROUP BY mi.invoice_year, mi.invoice_month
-       ORDER BY mi.invoice_year ASC, mi.invoice_month ASC`,
-      [sYear, sYear, sMonth, eYear, eYear, eMonth, ...wsFilterInvoices.params]
+        YEAR(pay.payment_date) as year,
+        MONTH(pay.payment_date) as month,
+        COALESCE(SUM(pay.amount), 0) as income
+       FROM client_payments pay
+       WHERE pay.payment_date >= ? AND pay.payment_date < ?
+       ${wsFilterPayments.sql}
+       GROUP BY YEAR(pay.payment_date), MONTH(pay.payment_date)
+       ORDER BY year ASC, month ASC`,
+      [firstDayOf(sYear, sMonth), firstDayOf(eYear, eMonth + 1), ...wsFilterPayments.params]
     );
 
-    // Gastos por mes en el rango
-    const [monthlyExpenses] = await req.db.query(
-      `SELECT
-        expense_year as year,
-        expense_month as month,
-        COALESCE(SUM(amount), 0) as expenses
+    // Gastos: únicos por su mes + recurrentes activos en cada mes desde su inicio
+    const [expenseRows]: any = await req.db.query(
+      `SELECT expense_type, expense_year, expense_month, amount
        FROM expenses
-       WHERE (expense_year > ? OR (expense_year = ? AND expense_month >= ?))
+       WHERE is_active = TRUE
        AND (expense_year < ? OR (expense_year = ? AND expense_month <= ?))
-       AND is_active = TRUE
-       ${wsFilterExpenses.sql}
-       GROUP BY expense_year, expense_month
-       ORDER BY expense_year ASC, expense_month ASC`,
-      [sYear, sYear, sMonth, eYear, eYear, eMonth, ...wsFilterExpenses.params]
+       ${wsFilterExpenses.sql}`,
+      [eYear, eYear, eMonth, ...wsFilterExpenses.params]
     );
+    const monthlyExpenses: Array<{ year: number; month: number; expenses: number }> = [];
+    const startIdx = sYear * 12 + (sMonth - 1);
+    const endIdx = eYear * 12 + (eMonth - 1);
+    for (let idx = startIdx; idx <= endIdx; idx++) {
+      const y = Math.floor(idx / 12);
+      const m = (idx % 12) + 1;
+      let total = 0;
+      for (const e of expenseRows || []) {
+        const eIdx = Number(e.expense_year) * 12 + (Number(e.expense_month) - 1);
+        if (e.expense_type === 'one_time' ? eIdx === idx : eIdx <= idx) total += Number(e.amount || 0);
+      }
+      if (total !== 0) monthlyExpenses.push({ year: y, month: m, expenses: parseFloat(total.toFixed(2)) });
+    }
 
     res.json({
       period: {
@@ -499,51 +546,54 @@ export const getFinancialOverview: RequestHandler = async (req: any, res: any) =
   }
 };
 
+/** Expresión SQL: total histórico de un gasto (recurrente = monto x meses transcurridos desde su inicio). */
+const EXPENSE_HISTORIC_TOTAL = `CASE
+  WHEN expense_type = 'monthly_recurring'
+    THEN amount * GREATEST(0, (YEAR(CURDATE()) * 12 + MONTH(CURDATE())) - (expense_year * 12 + expense_month) + 1)
+  ELSE amount END`;
+
 /**
  * GET /api/admin/dashboard/caja-personal
- * Vista de Caja Personal: efectivo disponible, comprometido y por cobrar
+ * Vista de Caja Personal (HISTÓRICA al día de hoy, no depende del periodo seleccionado)
  */
 export const getCajaPersonal: RequestHandler = async (req: any, res: any) => {
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
-
-  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
+  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'pay');
   const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true);
-  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'mi');
+  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, INVOICE_WS);
   const wsFilterBalances = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
   const wsFilterExternal = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'ei');
+  const wsFilterSOC = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, SOC_WS);
 
   try {
     // ========== ENTRADAS DE EFECTIVO (histórico total) ==========
-
-    // 1. Total pagos de clientes recibidos
     const [totalPayments]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount), 0) as total
-      FROM client_payments cp
-      WHERE 1=1 ${wsFilterPayments.sql}
+      SELECT COALESCE(SUM(pay.amount), 0) as total
+      FROM client_payments pay
+      WHERE pay.payment_date <= CURDATE() ${wsFilterPayments.sql}
     `, [...wsFilterPayments.params]);
 
-    // 2. Total ingresos externos
     const [totalExternalIncomes]: any = await req.db.query(`
       SELECT COALESCE(SUM(amount), 0) as total
       FROM external_incomes ei
-      WHERE 1=1 ${wsFilterExternal.sql}
+      WHERE ei.income_date <= CURDATE() ${wsFilterExternal.sql}
     `, [...wsFilterExternal.params]);
 
     // ========== SALIDAS DE EFECTIVO ==========
-
-    // 3. Total gastos pagados
     const [totalExpenses]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount), 0) as total
+      SELECT COALESCE(SUM(${EXPENSE_HISTORIC_TOTAL}), 0) as total
       FROM expenses
       WHERE is_active = TRUE ${wsFilterExpenses.sql}
     `, [...wsFilterExpenses.params]);
+
+    const [totalOpCosts]: any = await req.db.query(`
+      SELECT COALESCE(SUM(soc.cost_amount), 0) as total
+      FROM service_operational_costs soc ${SOC_WS_JOIN}
+      WHERE soc.cost_date <= CURDATE() ${wsFilterSOC.sql}
+    `, [...wsFilterSOC.params]);
 
     // ========== COMPROMETIDO (saldos a favor de clientes) ==========
     const [clientBalances]: any = await req.db.query(`
@@ -560,23 +610,26 @@ export const getCajaPersonal: RequestHandler = async (req: any, res: any) => {
         COALESCE(SUM(mi.balance), 0) as total,
         COUNT(*) as count
       FROM monthly_invoices mi
+      ${INVOICE_WS_JOIN}
       WHERE mi.payment_status IN ('pending', 'partial', 'overdue')
       ${wsFilterInvoices.sql}
     `, [...wsFilterInvoices.params]);
 
     // ========== CÁLCULOS ==========
     const entradas = Number(totalPayments[0].total) + Number(totalExternalIncomes[0].total);
-    const salidas = Number(totalExpenses[0].total);
+    const gastos = Number(totalExpenses[0].total);
+    const costosOperativos = Number(totalOpCosts[0].total);
+    const salidas = gastos + costosOperativos;
     const comprometido = Number(clientBalances[0].total);
     const porCobrar = Number(pendingInvoices[0].total);
 
-    // Efectivo disponible = Entradas - Salidas - Comprometido
-    const efectivoDisponible = entradas - salidas - comprometido;
-
-    // Efectivo total = Disponible + Comprometido (lo que físicamente tienes)
+    // Efectivo total = lo que físicamente tienes; disponible = total - comprometido
     const efectivoTotal = entradas - salidas;
+    const efectivoDisponible = efectivoTotal - comprometido;
 
     res.json({
+      historico: true,
+      asOf: todayISO(),
       resumen: {
         efectivoTotal: parseFloat(efectivoTotal.toFixed(2)),
         efectivoDisponible: parseFloat(efectivoDisponible.toFixed(2)),
@@ -591,7 +644,8 @@ export const getCajaPersonal: RequestHandler = async (req: any, res: any) => {
           total: parseFloat(entradas.toFixed(2))
         },
         salidas: {
-          gastos: parseFloat(Number(totalExpenses[0].total).toFixed(2)),
+          gastos: parseFloat(gastos.toFixed(2)),
+          costosOperativos: parseFloat(costosOperativos.toFixed(2)),
           total: parseFloat(salidas.toFixed(2))
         }
       }
@@ -604,54 +658,54 @@ export const getCajaPersonal: RequestHandler = async (req: any, res: any) => {
 
 /**
  * GET /api/admin/dashboard/balance-general
- * Balance General Simplificado: Activos - Pasivos = Patrimonio
+ * Balance General Simplificado (HISTÓRICO al día de hoy): Activos - Pasivos = Patrimonio
  */
 export const getBalanceGeneral: RequestHandler = async (req: any, res: any) => {
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
-
-  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
+  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'pay');
   const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true);
-  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'mi');
+  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, INVOICE_WS);
   const wsFilterBalances = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
   const wsFilterExternal = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'ei');
+  const wsFilterSOC = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, SOC_WS);
 
   try {
     // ========== ACTIVOS ==========
-
-    // 1. Efectivo (pagos recibidos + ingresos externos - gastos)
     const [payments]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM client_payments cp WHERE 1=1 ${wsFilterPayments.sql}
+      SELECT COALESCE(SUM(pay.amount), 0) as total FROM client_payments pay
+      WHERE pay.payment_date <= CURDATE() ${wsFilterPayments.sql}
     `, [...wsFilterPayments.params]);
 
     const [externalInc]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM external_incomes ei WHERE 1=1 ${wsFilterExternal.sql}
+      SELECT COALESCE(SUM(amount), 0) as total FROM external_incomes ei
+      WHERE ei.income_date <= CURDATE() ${wsFilterExternal.sql}
     `, [...wsFilterExternal.params]);
 
     const [expenses]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE is_active = TRUE ${wsFilterExpenses.sql}
+      SELECT COALESCE(SUM(${EXPENSE_HISTORIC_TOTAL}), 0) as total FROM expenses WHERE is_active = TRUE ${wsFilterExpenses.sql}
     `, [...wsFilterExpenses.params]);
 
-    const efectivo = Number(payments[0].total) + Number(externalInc[0].total) - Number(expenses[0].total);
+    const [opCosts]: any = await req.db.query(`
+      SELECT COALESCE(SUM(soc.cost_amount), 0) as total FROM service_operational_costs soc ${SOC_WS_JOIN}
+      WHERE soc.cost_date <= CURDATE() ${wsFilterSOC.sql}
+    `, [...wsFilterSOC.params]);
 
-    // 2. Cuentas por cobrar (facturas pendientes)
+    const efectivo = Number(payments[0].total) + Number(externalInc[0].total) - Number(expenses[0].total) - Number(opCosts[0].total);
+
+    // Cuentas por cobrar (facturas pendientes)
     const [receivables]: any = await req.db.query(`
-      SELECT COALESCE(SUM(balance), 0) as total FROM monthly_invoices mi
-      WHERE payment_status IN ('pending', 'partial', 'overdue') ${wsFilterInvoices.sql}
+      SELECT COALESCE(SUM(mi.balance), 0) as total FROM monthly_invoices mi
+      ${INVOICE_WS_JOIN}
+      WHERE mi.payment_status IN ('pending', 'partial', 'overdue') ${wsFilterInvoices.sql}
     `, [...wsFilterInvoices.params]);
 
     const cuentasPorCobrar = Number(receivables[0].total);
     const totalActivos = efectivo + cuentasPorCobrar;
 
     // ========== PASIVOS ==========
-
-    // 1. Saldos a favor de clientes (obligación de prestar servicio o devolver)
     const [clientBal]: any = await req.db.query(`
       SELECT COALESCE(SUM(cp.account_balance), 0) as total
       FROM clients_profiles cp
@@ -666,6 +720,8 @@ export const getBalanceGeneral: RequestHandler = async (req: any, res: any) => {
     const patrimonio = totalActivos - totalPasivos;
 
     res.json({
+      historico: true,
+      asOf: todayISO(),
       activos: {
         efectivo: parseFloat(efectivo.toFixed(2)),
         cuentasPorCobrar: parseFloat(cuentasPorCobrar.toFixed(2)),
@@ -685,106 +741,132 @@ export const getBalanceGeneral: RequestHandler = async (req: any, res: any) => {
 };
 
 /**
- * GET /api/admin/dashboard/metricas-financieras
- * Métricas de Salud Financiera
+ * GET /api/admin/dashboard/metricas-financieras?year=&month=
+ * Métricas de Salud Financiera del periodo seleccionado.
+ * El aging de cuentas por cobrar es una foto al día de hoy (asOf).
  */
 export const getMetricasFinancieras: RequestHandler = async (req: any, res: any) => {
-  const { months = 3 } = req.query; // Últimos N meses para promedios
+  const { year: pYear, month: pMonth } = parsePeriod(req);
   const isConsolidated = req.isConsolidatedView;
   const workspaceId = req.workspaceId;
-  let accessibleIds: number[] = [];
+  const accessibleIds: number[] = isConsolidated ? await getScopeWorkspaceIds(req) : [];
 
-  if (isConsolidated) {
-    const workspaceService = new WorkspaceService(req.db);
-    accessibleIds = await workspaceService.getAccessibleWorkspaceIds(req.user.id);
-  }
-
-  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'mi');
-  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'cp');
+  const wsFilterInvoices = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, INVOICE_WS);
+  const wsFilterPayments = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'pay');
+  const wsFilterExternal = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, 'ei');
   const wsFilterExpenses = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', true);
+  const wsFilterSOC = getWorkspaceFilterSQL(isConsolidated, workspaceId, accessibleIds, '', false, SOC_WS);
+
+  const periodStart = firstDayOf(pYear, pMonth);
+  const periodEnd = firstDayOf(pYear, pMonth + 1);
+  const months = lastTwelveMonths(pYear, pMonth);
 
   try {
-    // ========== RATIO DE COBRANZA ==========
-    // (Total cobrado / Total facturado) * 100
+    // ========== RATIO DE COBRANZA (facturas del periodo) ==========
     const [invoiceTotals]: any = await req.db.query(`
       SELECT
-        COALESCE(SUM(total_due), 0) as facturado,
-        COALESCE(SUM(amount_paid), 0) as cobrado
+        COALESCE(SUM(mi.total_due), 0) as facturado,
+        COALESCE(SUM(mi.amount_paid), 0) as cobrado
       FROM monthly_invoices mi
-      WHERE 1=1 ${wsFilterInvoices.sql}
-    `, [...wsFilterInvoices.params]);
+      ${INVOICE_WS_JOIN}
+      WHERE mi.invoice_year = ? AND mi.invoice_month = ? ${wsFilterInvoices.sql}
+    `, [pYear, pMonth, ...wsFilterInvoices.params]);
 
     const facturado = Number(invoiceTotals[0].facturado);
     const cobrado = Number(invoiceTotals[0].cobrado);
     const ratioCobranza = facturado > 0 ? (cobrado / facturado) * 100 : 0;
 
-    // ========== DÍAS PROMEDIO DE COBRO ==========
-    // Promedio de días entre creación de factura y pago completo
+    // ========== DÍAS PROMEDIO DE COBRO (facturas del periodo pagadas) ==========
     const [avgDays]: any = await req.db.query(`
-      SELECT AVG(DATEDIFF(payment_registered_at, created_at)) as promedio
+      SELECT AVG(DATEDIFF(mi.payment_registered_at, mi.created_at)) as promedio
       FROM monthly_invoices mi
-      WHERE payment_status = 'paid'
-      AND payment_registered_at IS NOT NULL
+      ${INVOICE_WS_JOIN}
+      WHERE mi.payment_status = 'paid'
+      AND mi.payment_registered_at IS NOT NULL
+      AND mi.invoice_year = ? AND mi.invoice_month = ?
       ${wsFilterInvoices.sql}
-    `, [...wsFilterInvoices.params]);
+    `, [pYear, pMonth, ...wsFilterInvoices.params]);
 
     const diasPromedioCobro = Math.round(Number(avgDays[0].promedio || 0));
 
-    // ========== CLIENTES MOROSOS VS AL DÍA ==========
+    // ========== CLIENTES MOROSOS VS AL DÍA (periodo) ==========
     const [clientStatus]: any = await req.db.query(`
       SELECT
         COUNT(DISTINCT CASE WHEN mi.payment_status IN ('pending', 'partial', 'overdue') THEN mi.client_user_id END) as morosos,
         COUNT(DISTINCT CASE WHEN mi.payment_status = 'paid' THEN mi.client_user_id END) as al_dia
       FROM monthly_invoices mi
-      WHERE mi.invoice_year = YEAR(CURDATE()) AND mi.invoice_month = MONTH(CURDATE())
+      ${INVOICE_WS_JOIN}
+      WHERE mi.invoice_year = ? AND mi.invoice_month = ?
       ${wsFilterInvoices.sql}
-    `, [...wsFilterInvoices.params]);
+    `, [pYear, pMonth, ...wsFilterInvoices.params]);
 
-    // ========== MARGEN DE GANANCIA ==========
-    // (Ingresos - Gastos) / Ingresos * 100
+    // ========== MARGEN DE GANANCIA (periodo, mismas fórmulas que el resumen) ==========
     const [income]: any = await req.db.query(`
-      SELECT COALESCE(SUM(amount_paid), 0) as total
-      FROM monthly_invoices mi
-      WHERE payment_status IN ('paid', 'partial')
-      ${wsFilterInvoices.sql}
-    `, [...wsFilterInvoices.params]);
+      SELECT COALESCE(SUM(pay.amount), 0) as total
+      FROM client_payments pay
+      WHERE pay.payment_date >= ? AND pay.payment_date < ? ${wsFilterPayments.sql}
+    `, [periodStart, periodEnd, ...wsFilterPayments.params]);
+
+    const [external]: any = await req.db.query(`
+      SELECT COALESCE(SUM(ei.amount), 0) as total
+      FROM external_incomes ei
+      WHERE ei.income_date >= ? AND ei.income_date < ? ${wsFilterExternal.sql}
+    `, [periodStart, periodEnd, ...wsFilterExternal.params]);
 
     const [expense]: any = await req.db.query(`
       SELECT COALESCE(SUM(amount), 0) as total
-      FROM expenses WHERE is_active = TRUE ${wsFilterExpenses.sql}
-    `, [...wsFilterExpenses.params]);
+      FROM expenses
+      WHERE is_active = TRUE
+      AND (
+        (expense_type = 'one_time' AND expense_year = ? AND expense_month = ?)
+        OR (expense_type = 'monthly_recurring' AND (expense_year < ? OR (expense_year = ? AND expense_month <= ?)))
+      )
+      ${wsFilterExpenses.sql}
+    `, [pYear, pMonth, pYear, pYear, pMonth, ...wsFilterExpenses.params]);
 
-    const ingresos = Number(income[0].total);
-    const gastos = Number(expense[0].total);
+    const [opCosts]: any = await req.db.query(`
+      SELECT COALESCE(SUM(soc.cost_amount), 0) as total
+      FROM service_operational_costs soc ${SOC_WS_JOIN}
+      WHERE soc.cost_date >= ? AND soc.cost_date < ? ${wsFilterSOC.sql}
+    `, [periodStart, periodEnd, ...wsFilterSOC.params]);
+
+    const ingresos = Number(income[0].total) + Number(external[0].total);
+    const gastos = Number(expense[0].total) + Number(opCosts[0].total);
     const margenGanancia = ingresos > 0 ? ((ingresos - gastos) / ingresos) * 100 : 0;
 
-    // ========== TASA DE RETENCIÓN (clientes que pagan vs total) ==========
+    // ========== TASA DE RETENCIÓN (12 meses que terminan en el periodo) ==========
+    const fromKey = months[0].year * 100 + months[0].month;
+    const toKey = pYear * 100 + pMonth;
     const [retention]: any = await req.db.query(`
       SELECT
         COUNT(DISTINCT mi.client_user_id) as clientes_con_facturas,
         COUNT(DISTINCT CASE WHEN mi.payment_status = 'paid' THEN mi.client_user_id END) as clientes_que_pagan
       FROM monthly_invoices mi
-      WHERE mi.invoice_year >= YEAR(CURDATE()) - 1
+      ${INVOICE_WS_JOIN}
+      WHERE (mi.invoice_year * 100 + mi.invoice_month) BETWEEN ? AND ?
       ${wsFilterInvoices.sql}
-    `, [...wsFilterInvoices.params]);
+    `, [fromKey, toKey, ...wsFilterInvoices.params]);
 
     const clientesConFacturas = Number(retention[0].clientes_con_facturas);
     const clientesQuePagan = Number(retention[0].clientes_que_pagan);
     const tasaRetencion = clientesConFacturas > 0 ? (clientesQuePagan / clientesConFacturas) * 100 : 0;
 
-    // ========== AGING DE CUENTAS POR COBRAR ==========
+    // ========== AGING DE CUENTAS POR COBRAR (foto al día de hoy) ==========
     const [aging]: any = await req.db.query(`
       SELECT
-        SUM(CASE WHEN DATEDIFF(CURDATE(), due_date) <= 30 THEN balance ELSE 0 END) as dias_0_30,
-        SUM(CASE WHEN DATEDIFF(CURDATE(), due_date) BETWEEN 31 AND 60 THEN balance ELSE 0 END) as dias_31_60,
-        SUM(CASE WHEN DATEDIFF(CURDATE(), due_date) BETWEEN 61 AND 90 THEN balance ELSE 0 END) as dias_61_90,
-        SUM(CASE WHEN DATEDIFF(CURDATE(), due_date) > 90 THEN balance ELSE 0 END) as dias_90_plus
+        SUM(CASE WHEN DATEDIFF(CURDATE(), mi.due_date) <= 30 THEN mi.balance ELSE 0 END) as dias_0_30,
+        SUM(CASE WHEN DATEDIFF(CURDATE(), mi.due_date) BETWEEN 31 AND 60 THEN mi.balance ELSE 0 END) as dias_31_60,
+        SUM(CASE WHEN DATEDIFF(CURDATE(), mi.due_date) BETWEEN 61 AND 90 THEN mi.balance ELSE 0 END) as dias_61_90,
+        SUM(CASE WHEN DATEDIFF(CURDATE(), mi.due_date) > 90 THEN mi.balance ELSE 0 END) as dias_90_plus
       FROM monthly_invoices mi
-      WHERE payment_status IN ('pending', 'partial', 'overdue')
+      ${INVOICE_WS_JOIN}
+      WHERE mi.payment_status IN ('pending', 'partial', 'overdue')
       ${wsFilterInvoices.sql}
     `, [...wsFilterInvoices.params]);
 
     res.json({
+      period: { year: pYear, month: pMonth },
+      asOf: todayISO(),
       cobranza: {
         ratioCobranza: parseFloat(ratioCobranza.toFixed(1)),
         diasPromedioCobro,

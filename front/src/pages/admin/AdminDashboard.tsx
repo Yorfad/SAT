@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import api from "../../lib/api";
 import { ResponsiveContainer, PieChart, Pie, Cell, Legend, Tooltip } from "recharts";
@@ -19,8 +19,9 @@ type Summary = {
   };
   breakdown: {
     activos: {
+      // Ingresos = pagos registrados en client_payments (fuente única)
       serviciosPagados: number;
-      gananciaOperacional: number;
+      ingresosExternos: number;
     };
     pasivos: {
       gastosUnicos: number;
@@ -33,6 +34,8 @@ type Summary = {
 };
 
 type CajaPersonal = {
+  historico?: boolean;
+  asOf?: string;
   resumen: {
     efectivoTotal: number;
     efectivoDisponible: number;
@@ -48,12 +51,15 @@ type CajaPersonal = {
     };
     salidas: {
       gastos: number;
+      costosOperativos?: number;
       total: number;
     };
   };
 };
 
 type BalanceGeneral = {
+  historico?: boolean;
+  asOf?: string;
   activos: {
     efectivo: number;
     cuentasPorCobrar: number;
@@ -68,6 +74,8 @@ type BalanceGeneral = {
 };
 
 type MetricasFinancieras = {
+  period?: { year: number; month: number };
+  asOf?: string;
   cobranza: {
     ratioCobranza: number;
     diasPromedioCobro: number;
@@ -101,80 +109,32 @@ export default function AdminDashboard(){
   const currentDate = new Date();
   const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState(currentDate.getMonth() + 1);
-  const { workspaces, currentWorkspace, isConsolidatedView, setConsolidatedView, switchWorkspace } = useWorkspace();
-  // Usar isConsolidatedView del contexto como fuente de verdad
-  const [showAllWorkspaces, setShowAllWorkspaces] = useState(() => {
-    // Inicializar desde localStorage para tener el valor correcto inmediatamente
-    return localStorage.getItem('consolidatedView') === 'true';
-  });
-  const queryClient = useQueryClient();
+  const { workspaces, currentWorkspace, isConsolidatedView, setConsolidatedView } = useWorkspace();
+  // Clave de caché por workspace: al cambiar de workspace las consultas se vuelven a pedir
+  const wsKey = isConsolidatedView ? 'all' : (currentWorkspace?.slug ?? 'none');
 
-  // Ref para guardar el workspace al que volver y si activamos consolidated
-  const previousWorkspaceRef = useRef(currentWorkspace);
-  const activatedConsolidatedRef = useRef(false);
-
-  // Sincronizar estado local con el contexto
-  useEffect(() => {
-    setShowAllWorkspaces(isConsolidatedView);
-  }, [isConsolidatedView]);
-
-  // Guardar el workspace actual cuando se monta el componente
-  useEffect(() => {
-    if (currentWorkspace) {
-      previousWorkspaceRef.current = currentWorkspace;
-    }
-  }, [currentWorkspace]);
-
-  // Al salir de la página, restaurar al workspace anterior si activamos consolidated
+  // Si la vista consolidada se activó en esta página, se desactiva al salir (el contexto restaura el workspace)
+  const activatedHereRef = useRef(false);
   useEffect(() => {
     return () => {
-      if (activatedConsolidatedRef.current) {
-        setConsolidatedView(false);
-        if (previousWorkspaceRef.current) {
-          switchWorkspace(previousWorkspaceRef.current);
-        }
-      }
+      if (activatedHereRef.current) setConsolidatedView(false);
     };
-  }, [setConsolidatedView, switchWorkspace]);
+  }, [setConsolidatedView]);
 
   const handleToggleAllWorkspaces = () => {
-    const newValue = !showAllWorkspaces;
-    setShowAllWorkspaces(newValue);
-
-    // Actualizar localStorage ANTES de cambiar estado del contexto
-    if (newValue) {
-      localStorage.setItem('consolidatedView', 'true');
-      localStorage.removeItem('currentWorkspace');
-    } else {
-      localStorage.removeItem('consolidatedView');
-      // Restaurar workspace anterior si existe
-      if (previousWorkspaceRef.current) {
-        localStorage.setItem('currentWorkspace', previousWorkspaceRef.current.slug);
-      }
-    }
-
-    setConsolidatedView(newValue);
-    activatedConsolidatedRef.current = newValue;
-
-    // Usar timeout para asegurar que localStorage está actualizado antes del refetch
-    setTimeout(() => {
-      queryClient.invalidateQueries({ queryKey: ["task-stats"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-summary"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-projections"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-caja-personal"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-balance-general"] });
-      queryClient.invalidateQueries({ queryKey: ["admin-metricas-financieras"] });
-    }, 50);
+    const next = !isConsolidatedView;
+    activatedHereRef.current = next;
+    setConsolidatedView(next);
   };
 
   // Stats generales de tareas
   const { data: taskStats } = useQuery({
-    queryKey:["task-stats", showAllWorkspaces],
+    queryKey:["task-stats", wsKey],
     queryFn: async ()=> (await api.get('/stats')).data
   });
 
   const { data } = useQuery({
-    queryKey:["admin-summary", selectedYear, selectedMonth, showAllWorkspaces],
+    queryKey:["admin-summary", wsKey, selectedYear, selectedMonth],
     queryFn: async ()=> {
       const params = new URLSearchParams();
       params.append("year", String(selectedYear));
@@ -185,7 +145,7 @@ export default function AdminDashboard(){
 
   // Proyecciones financieras
   const { data: projections } = useQuery({
-    queryKey:["admin-projections", selectedYear, selectedMonth, showAllWorkspaces],
+    queryKey:["admin-projections", wsKey, selectedYear, selectedMonth],
     queryFn: async ()=> {
       const params = new URLSearchParams();
       params.append("year", String(selectedYear));
@@ -196,29 +156,19 @@ export default function AdminDashboard(){
 
   // Caja Personal
   const { data: cajaPersonal } = useQuery({
-    queryKey:["admin-caja-personal", selectedYear, selectedMonth, showAllWorkspaces],
-    queryFn: async ()=> {
-      const params = new URLSearchParams();
-      params.append("year", String(selectedYear));
-      params.append("month", String(selectedMonth));
-      return (await api.get<CajaPersonal>(`/admin/dashboard/caja-personal?${params}`)).data;
-    }
+    queryKey:["admin-caja-personal", wsKey],
+    queryFn: async ()=> (await api.get<CajaPersonal>(`/admin/dashboard/caja-personal`)).data
   });
 
   // Balance General
   const { data: balanceGeneral } = useQuery({
-    queryKey:["admin-balance-general", selectedYear, selectedMonth, showAllWorkspaces],
-    queryFn: async ()=> {
-      const params = new URLSearchParams();
-      params.append("year", String(selectedYear));
-      params.append("month", String(selectedMonth));
-      return (await api.get<BalanceGeneral>(`/admin/dashboard/balance-general?${params}`)).data;
-    }
+    queryKey:["admin-balance-general", wsKey],
+    queryFn: async ()=> (await api.get<BalanceGeneral>(`/admin/dashboard/balance-general`)).data
   });
 
   // Métricas Financieras
   const { data: metricas } = useQuery({
-    queryKey:["admin-metricas-financieras", selectedYear, selectedMonth, showAllWorkspaces],
+    queryKey:["admin-metricas-financieras", wsKey, selectedYear, selectedMonth],
     queryFn: async ()=> {
       const params = new URLSearchParams();
       params.append("year", String(selectedYear));
@@ -307,7 +257,7 @@ export default function AdminDashboard(){
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-white">Dashboard Financiero</h1>
-          {showAllWorkspaces && (
+          {isConsolidatedView && (
             <p className="text-sm text-purple-400 mt-1 flex items-center gap-2">
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -364,7 +314,7 @@ export default function AdminDashboard(){
             <button
               onClick={handleToggleAllWorkspaces}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg border transition-all ${
-                showAllWorkspaces
+                isConsolidatedView
                   ? 'bg-purple-900/30 border-purple-600 text-purple-300'
                   : 'bg-slate-800 border-slate-600 text-slate-300 hover:border-purple-500'
               }`}
@@ -372,7 +322,7 @@ export default function AdminDashboard(){
               <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              {showAllWorkspaces ? 'Ver solo este workspace' : 'Ver todos'}
+              {isConsolidatedView ? 'Ver solo este workspace' : 'Ver todos'}
             </button>
           )}
         </div>
@@ -469,6 +419,7 @@ export default function AdminDashboard(){
               </svg>
               Caja Personal
             </h3>
+            <p className="-mt-3 mb-3 text-xs text-slate-400">Histórico al {cajaPersonal.asOf ?? 'día de hoy'} (no depende del mes seleccionado)</p>
 
             <div className="space-y-3">
               <div className="bg-slate-900/50 rounded-lg p-3 border border-slate-700">
@@ -530,6 +481,7 @@ export default function AdminDashboard(){
               </svg>
               Balance General
             </h3>
+            <p className="-mt-3 mb-3 text-xs text-slate-400">Histórico al {balanceGeneral.asOf ?? 'día de hoy'} (no depende del mes seleccionado)</p>
 
             <div className="space-y-3">
               {/* Activos */}
@@ -588,6 +540,9 @@ export default function AdminDashboard(){
               </svg>
               Métricas Financieras
             </h3>
+            <p className="-mt-3 mb-3 text-xs text-slate-400">
+              Periodo {monthNames[(metricas.period?.month ?? selectedMonth) - 1]} {metricas.period?.year ?? selectedYear} · antigüedad de saldos al {metricas.asOf ?? 'día de hoy'}
+            </p>
 
             <div className="space-y-3">
               {/* Cobranza */}
@@ -712,12 +667,12 @@ export default function AdminDashboard(){
           <h3 className="text-lg font-semibold mb-4 text-green-400">Desglose de Activos</h3>
           <div className="space-y-2">
             <BreakdownItem
-              label="Servicios Pagados"
+              label="Pagos Registrados (cobros)"
               value={money(data?.breakdown.activos.serviciosPagados ?? 0)}
             />
             <BreakdownItem
-              label="Ganancia Operacional"
-              value={money(data?.breakdown.activos.gananciaOperacional ?? 0)}
+              label="Ingresos Externos"
+              value={money(data?.breakdown.activos.ingresosExternos ?? 0)}
             />
             <div className="pt-2 border-t border-slate-700">
               <BreakdownItem

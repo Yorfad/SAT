@@ -52,6 +52,26 @@ npm run dev           # http://localhost:5173
 
 También se puede levantar todo con Docker (ver `DOCKER.md`): `npm run docker:up`.
 
+## Pruebas automatizadas
+
+```bash
+# Backend (Vitest + Supertest)
+cd server
+npm test                  # todas (unitarias + integración con BD falsa)
+npm run test:unit
+npm run test:integration
+
+# Frontend (Vitest + Testing Library)
+cd front
+npm test
+```
+
+- Las pruebas del backend **solo** pueden usar la base de datos `sat_test`: `server/tests/setup.ts`
+  aborta si `DB_DATABASE` apunta a otra base (los datos de `sat_acme` son irreemplazables).
+- La matriz de roles y las regresiones no necesitan MySQL (usan un pool falso).
+- Las pruebas contra una BD real (`server/tests/integration/db/`) se omiten por defecto; para
+  ejecutarlas crea `sat_test` (ver `DOCKER.md`) y usa `RUN_DB_TESTS=1 npm run test:integration`.
+
 ## Despliegue
 
 - `DEPLOYMENT_GUIDE.md` — guía completa (Railway + Vercel + Cloudinary).

@@ -48,6 +48,9 @@ export async function listServices(req: Request, res: Response) {
       const placeholders = accessibleIds.map(() => '?').join(',');
       query += ` AND (is_global = TRUE OR workspace_id IN (${placeholders}))`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND is_global = TRUE`;
     }
 
     query += ` ORDER BY is_global DESC, service_name ASC`;

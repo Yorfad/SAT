@@ -27,6 +27,9 @@ export async function getBrigadeBoard(req: Request, res: Response) {
   } else if (isConsolidated && accessibleIds.length > 0) {
     workspaceFilter = `AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
     wsParams.push(...accessibleIds);
+  } else {
+    // Alcance vacío: no devolver datos de ningún workspace
+    workspaceFilter = 'AND 1=0';
   }
 
   // 1) clientes activos filtrados por workspace

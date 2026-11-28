@@ -194,6 +194,28 @@ docker-compose logs --tail=100 backend
 
 ---
 
+## Base de datos de pruebas (`sat_test`)
+
+Las pruebas automatizadas del backend nunca usan `sat_acme`. Para las pruebas contra una BD real
+se usa una base dedicada `sat_test` en el mismo contenedor MariaDB (puerto de `.env`, 3311).
+Usa las credenciales de tu `.env` (no se escriben aquí).
+
+```bash
+# 1. Crear la base vacía (no toca sat_acme)
+docker exec -it sat_mysql mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS sat_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+
+# 2. Copiar SOLO el esquema (sin datos) de sat_acme a sat_test
+docker exec sat_mysql sh -c 'mysqldump -u root -p"$MYSQL_ROOT_PASSWORD" --no-data --routines sat_acme | mysql -u root -p"$MYSQL_ROOT_PASSWORD" sat_test'
+
+# 3. Ejecutar las pruebas de BD real
+cd server
+RUN_DB_TESTS=1 npm run test:integration
+```
+
+`server/tests/setup.ts` fija `DB_DATABASE=sat_test` y aborta si se intenta otra base.
+
+---
+
 ## Workspaces (separación dentro del sistema)
 
 El sistema es una instancia aislada (una sola base de datos, `DB_DATABASE` en `.env`).

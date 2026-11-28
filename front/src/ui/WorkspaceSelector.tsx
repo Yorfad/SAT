@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useWorkspace } from '../context/WorkspaceContext';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { isAdminRole } from '../config/navigation';
 
 export default function WorkspaceSelector() {
   const { workspaces, currentWorkspace, isLoading, switchWorkspace } = useWorkspace();
@@ -107,7 +108,7 @@ export default function WorkspaceSelector() {
           </div>
 
           {/* Botón para gestionar workspaces (solo admin) */}
-          {user?.role === 'admin' && (
+          {isAdminRole(user?.role) && (
             <>
               <div className="border-t border-slate-700/50 my-1" />
               <Link

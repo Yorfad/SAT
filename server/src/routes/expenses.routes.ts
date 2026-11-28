@@ -21,14 +21,14 @@ router.use(loadWorkspaceId);
 // Listar gastos
 router.get(
   "/",
-  requireRoles("admin", "employee"),
+  requireRoles("superadmin"),
   listExpenses
 );
 
 // Crear nuevo gasto
 router.post(
   "/",
-  requireRoles("admin"),
+  requireRoles("superadmin"),
   validate(z.object({
     body: z.object({
       expenseType: z.enum(['one_time', 'monthly_recurring']),
@@ -44,7 +44,7 @@ router.post(
 // Actualizar gasto
 router.patch(
   "/:id",
-  requireRoles("admin"),
+  requireRoles("superadmin"),
   validate(z.object({
     body: z.object({
       description: z.string().optional(),
@@ -60,7 +60,7 @@ router.patch(
 // Toggle estado activo de un gasto (para simulaciones)
 router.patch(
   "/:id/toggle-active",
-  requireRoles("admin"),
+  requireRoles("superadmin"),
   async (req: any, res: any) => {
     const { id } = req.params;
     try {
@@ -92,21 +92,21 @@ router.patch(
 // Eliminar gasto
 router.delete(
   "/:id",
-  requireRoles("admin"),
+  requireRoles("superadmin"),
   deleteExpense
 );
 
 // Obtener resumen de gastos
 router.get(
   "/summary",
-  requireRoles("admin", "employee"),
+  requireRoles("superadmin"),
   getExpensesSummary
 );
 
 // Obtener categorías de gastos
 router.get(
   "/categories",
-  requireRoles("admin", "employee"),
+  requireRoles("superadmin"),
   getExpenseCategories
 );
 

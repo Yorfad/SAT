@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Pool } from 'mysql2/promise';
 import { PermissionService } from '../services/permission.service';
+import { isAdminRole } from './rbac';
 import { createDeniedLog, createSuccessLog, extractRequestInfo } from '../models/audit-log.model';
 
 // Extender la interfaz Request de Express para incluir usuario y servicios
@@ -96,6 +97,8 @@ export function requirePermission(
 
       const permissionService = req.permissionService!;
       const auditService = new AuditService(req.db!);
+      // admin and superadmin hold every permission ('*'), same as the session permissions
+      if (isAdminRole(req.user.role)) return next();
       const userId = req.user.id;
 
       // Verificar el permiso
@@ -193,6 +196,8 @@ export function requireAnyPermission(permissionKeys: string[]) {
 
       const permissionService = req.permissionService!;
       const auditService = new AuditService(req.db!);
+      // admin and superadmin hold every permission ('*'), same as the session permissions
+      if (isAdminRole(req.user.role)) return next();
       const userId = req.user.id;
 
       const hasAnyPermission = await permissionService.hasAnyPermission(userId, permissionKeys);
@@ -240,6 +245,8 @@ export function requireAllPermissions(permissionKeys: string[]) {
 
       const permissionService = req.permissionService!;
       const auditService = new AuditService(req.db!);
+      // admin and superadmin hold every permission ('*'), same as the session permissions
+      if (isAdminRole(req.user.role)) return next();
       const userId = req.user.id;
 
       const hasAllPermissions = await permissionService.hasAllPermissions(userId, permissionKeys);
@@ -296,6 +303,8 @@ export function requireResourceAccess(
 
       const permissionService = req.permissionService!;
       const auditService = new AuditService(req.db!);
+      // admin and superadmin hold every permission ('*'), same as the session permissions
+      if (isAdminRole(req.user.role)) return next();
       const userId = req.user.id;
 
       const canAccess = await permissionService.canAccessResource(userId, resourceType, resourceId);

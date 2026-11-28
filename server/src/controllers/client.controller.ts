@@ -38,12 +38,17 @@ export async function listClients(req: Request, res: Response) {
   } else if (isConsolidated && userId) {
     // En vista consolidada, filtrar por workspaces accesibles
     const workspaceService = new WorkspaceService(req.db!);
-    const accessibleIds = await workspaceService.getAccessibleWorkspaceIds(userId);
+    const accessibleIds = await workspaceService.getAccessibleWorkspaceIds(userId, (req as any).user?.role);
     if (accessibleIds.length > 0) {
       const placeholders = accessibleIds.map(() => '?').join(',');
       query += ` AND cp.workspace_id IN (${placeholders})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver clientes de ningún workspace
+      query += ` AND 1=0`;
     }
+  } else {
+    query += ` AND 1=0`;
   }
 
   query += ` ORDER BY u.full_name`;

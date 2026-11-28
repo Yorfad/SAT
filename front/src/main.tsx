@@ -28,6 +28,8 @@ import InvitationsPage from './pages/admin/InvitationsPage';
 import ClientFieldsPage from './pages/admin/ClientFieldsPage';
 import UsersPage from './pages/admin/UsersPage';
 import RolesPage from './pages/admin/RolesPage';
+import ConsolidatedFinancePage from './pages/admin/ConsolidatedFinancePage';
+import { ROUTE_ROLES, homePathFor } from './config/navigation';
 
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { WorkspaceProvider } from './context/WorkspaceContext';
@@ -39,9 +41,8 @@ function IndexRedirect() {
   if (!user) {
     return <Navigate to="/login" replace />;
   }
-  if (user.role === 'client') return <Navigate to="/client/dashboard" replace />;
-  // admin/employee por defecto a tareas
-  return <Navigate to="/admin/tasks" replace />;
+  // superadmin -> dashboard financiero; admin/employee -> tareas; client -> su panel
+  return <Navigate to={homePathFor(user.role)} replace />;
 }
 
 const router = createBrowserRouter([
@@ -65,7 +66,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/dashboard',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/dashboard']}>
             <AdminDashboard />
           </Protected>
         ),
@@ -73,7 +74,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/financial',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/financial']}>
             <FinancialManagementPage />
           </Protected>
         ),
@@ -81,7 +82,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/my-clients',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/my-clients']}>
             <MyClientsPage />
           </Protected>
         ),
@@ -89,7 +90,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/tasks',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/tasks']}>
             <TasksPage />
           </Protected>
         ),
@@ -97,7 +98,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/tasks/:taskId',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/tasks/:taskId']}>
             <TaskDetailPage />
           </Protected>
         ),
@@ -105,7 +106,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/historial',
         element: (
-          <Protected roles={['admin','employee']}>
+          <Protected roles={ROUTE_ROLES['/admin/historial']}>
             <HistorialPage />
           </Protected>
         ),
@@ -113,7 +114,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/clients',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/clients']}>
             <ClientsPage />
           </Protected>
         ),
@@ -121,7 +122,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/clients/:id',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/clients/:id']}>
             <ClientDetail />
           </Protected>
         ),
@@ -129,7 +130,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/services',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/services']}>
             <ServicesPage />
           </Protected>
         ),
@@ -137,7 +138,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/bundles',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/bundles']}>
             <BundlesPage />
           </Protected>
         ),
@@ -145,7 +146,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/workspaces',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/workspaces']}>
             <WorkspacesPage />
           </Protected>
         ),
@@ -153,7 +154,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/invitations',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/invitations']}>
             <InvitationsPage />
           </Protected>
         ),
@@ -161,7 +162,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/client-fields',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/client-fields']}>
             <ClientFieldsPage />
           </Protected>
         ),
@@ -169,7 +170,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/users',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/users']}>
             <UsersPage />
           </Protected>
         ),
@@ -177,7 +178,7 @@ const router = createBrowserRouter([
       {
         path: 'admin/roles',
         element: (
-          <Protected roles={['admin']}>
+          <Protected roles={ROUTE_ROLES['/admin/roles']}>
             <RolesPage />
           </Protected>
         ),
@@ -186,13 +187,28 @@ const router = createBrowserRouter([
       {
         path: 'client/dashboard',
         element: (
-          <Protected roles={['client']}>
+          <Protected roles={ROUTE_ROLES['/client/dashboard']}>
             <ClientDashboard />
           </Protected>
         ),
       },
 
-      { path: 'admin/brigade', element: <BoardPage /> },
+      {
+        path: 'admin/finance-consolidated',
+        element: (
+          <Protected roles={ROUTE_ROLES['/admin/finance-consolidated']}>
+            <ConsolidatedFinancePage />
+          </Protected>
+        ),
+      },
+      {
+        path: 'admin/brigade',
+        element: (
+          <Protected roles={ROUTE_ROLES['/admin/brigade']}>
+            <BoardPage />
+          </Protected>
+        ),
+      },
     ],
   },
 ]);

@@ -18,7 +18,8 @@ router.use(loadWorkspaceId);
 router.get("/clients", requireRoles("admin", "employee"), getClientsWithBalances);
 
 // GET /api/cash-payments/summary - Resumen de pagos
-router.get("/summary", requireRoles("admin", "employee"), getPaymentsSummary);
+// Totales agregados de cobros: información financiera, solo superadmin
+router.get("/summary", requireRoles("superadmin"), getPaymentsSummary);
 
 // GET /api/cash-payments/history/:clientId - Historial de pagos de un cliente
 router.get("/history/:clientId", requireRoles("admin", "employee"), getPaymentHistory);

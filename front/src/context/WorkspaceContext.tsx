@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import api from '../lib/api';
@@ -30,6 +30,12 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
   const [currentWorkspace, setCurrentWorkspace] = useState<Workspace | null>(null);
   const [isConsolidatedView, setIsConsolidatedView] = useState(false);
   const [isInitialized, setIsInitialized] = useState(false);
+  // Último workspace concreto seleccionado (para volver al salir de la vista consolidada)
+  const lastWorkspaceRef = useRef<Workspace | null>(null);
+
+  useEffect(() => {
+    if (currentWorkspace) lastWorkspaceRef.current = currentWorkspace;
+  }, [currentWorkspace]);
 
   // Obtener workspaces del usuario
   const { data: workspaces = [], isLoading, refetch } = useQuery({
@@ -92,23 +98,8 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       localStorage.removeItem('consolidatedView');
     }
 
-    // Invalidar queries que dependen del workspace
-    queryClient.invalidateQueries({ queryKey: ['clients'] });
-    queryClient.invalidateQueries({ queryKey: ['all-clients'] });
-    queryClient.invalidateQueries({ queryKey: ['client-management'] });
-    queryClient.invalidateQueries({ queryKey: ['client-management-filters'] });
-    queryClient.invalidateQueries({ queryKey: ['filterable-fields'] });
-    queryClient.invalidateQueries({ queryKey: ['services'] });
-    queryClient.invalidateQueries({ queryKey: ['invoices'] });
-    queryClient.invalidateQueries({ queryKey: ['tasks'] });
-    queryClient.invalidateQueries({ queryKey: ['admin-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    queryClient.invalidateQueries({ queryKey: ['board'] });
-    queryClient.invalidateQueries({ queryKey: ['users'] });
-    queryClient.invalidateQueries({ queryKey: ['pool-items'] });
-    queryClient.invalidateQueries({ queryKey: ['expenses'] });
-    queryClient.invalidateQueries({ queryKey: ['infractions'] });
-    queryClient.invalidateQueries({ queryKey: ['my-clients'] });
+    // Invalidar TODAS las queries dependientes del workspace (antes era una lista fija incompleta)
+    queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'my-workspaces' });
   }, [queryClient]);
 
   const handleSetConsolidatedView = useCallback((consolidated: boolean) => {
@@ -118,19 +109,21 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
       localStorage.setItem('consolidatedView', 'true');
       localStorage.removeItem('currentWorkspace');
     } else {
-      // Al desactivar vista consolidada, limpiar el flag
+      // Al desactivar vista consolidada, limpiar el flag y volver al último workspace (o al primario)
       localStorage.removeItem('consolidatedView');
+      const fallback = lastWorkspaceRef.current
+        || workspaces.find(w => w.is_primary)
+        || workspaces[0]
+        || null;
+      if (fallback) {
+        setCurrentWorkspace(fallback);
+        localStorage.setItem('currentWorkspace', fallback.slug);
+      }
     }
 
-    // Invalidar queries relevantes
-    queryClient.invalidateQueries({ queryKey: ['clients'] });
-    queryClient.invalidateQueries({ queryKey: ['admin-summary'] });
-    queryClient.invalidateQueries({ queryKey: ['admin-projections'] });
-    queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    queryClient.invalidateQueries({ queryKey: ['task-stats'] });
-    queryClient.invalidateQueries({ queryKey: ['expenses'] });
-    queryClient.invalidateQueries({ queryKey: ['expense-categories'] });
-  }, [queryClient]);
+    // Invalidar TODAS las queries dependientes del workspace
+    queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'my-workspaces' });
+  }, [queryClient, workspaces]);
 
   const getCurrentWorkspaceSlug = useCallback(() => {
     if (isConsolidatedView) return CONSOLIDATED_WORKSPACE;

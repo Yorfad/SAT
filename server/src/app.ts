@@ -1,4 +1,5 @@
 import "./config/env"; // carga .env
+import "./config/async-errors";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -34,6 +35,7 @@ import expenseCategoriesRoutes from "./routes/expense-categories.routes";
 import statsRoutes from "./routes/stats.routes";
 import cashPaymentsRoutes from "./routes/cash-payments.routes";
 import externalIncomesRoutes from "./routes/external-incomes.routes";
+import consolidatedFinanceRoutes from "./routes/consolidated-finance.routes";
 
 
 import { resolveTenant } from "./middleware/resolveTenant";
@@ -47,13 +49,12 @@ const app = express();
 app.set('trust proxy', true);
 
 app.use(helmet());
-// CORS: permitir orígenes configurados + apps móviles Capacitor
+// CORS: permitir orígenes configurados y localhost
 app.use(cors({
   origin: (origin, callback) => {
-    // Permitir requests sin origin (apps móviles, Postman, curl)
+    // Permitir requests sin origin (Postman, curl, healthchecks)
     if (!origin) return callback(null, true);
-    // Permitir orígenes de Capacitor
-    if (origin.startsWith('capacitor://') || origin.startsWith('http://localhost')) {
+    if (origin.startsWith('http://localhost')) {
       return callback(null, true);
     }
     // Permitir orígenes configurados
@@ -123,18 +124,21 @@ app.use("/api/expense-categories", expenseCategoriesRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/cash-payments", cashPaymentsRoutes);
 app.use("/api/external-incomes", externalIncomesRoutes);
+app.use("/api/finance/consolidated", consolidatedFinanceRoutes);
 
 
 app.use(errorHandler);
 
-// Iniciar scheduler de tareas (solo si no estamos en modo test)
-if (process.env.NODE_ENV !== 'test') {
+// Arranque del servidor salvo bajo pruebas (Vitest define VITEST; NODE_ENV=test también lo omite).
+// Importar la app (p.ej. Supertest) no abre puerto ni inicia el scheduler.
+if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+  // Iniciar scheduler de tareas
   import('./jobs/start-scheduler').catch((err) => {
     console.warn('No se pudo iniciar el scheduler:', err.message);
   });
-}
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`API running on :${PORT}`));
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => console.log(`API running on :${PORT}`));
+}
 
 export default app;

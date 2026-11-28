@@ -1,5 +1,31 @@
 import { RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
+import { isSuperadmin } from '../middleware/rbac';
+
+/**
+ * users.role is the authority for route guards (requireRoles).
+ * user_roles is the source for requirePermission. Keep the system role row in sync.
+ * superadmin maps to the 'admin' system role row (there is no 'superadmin' row in roles).
+ */
+export async function syncSystemRole(db: any, userId: number, role: string, grantedBy: number | null): Promise<void> {
+  const roleKey = role === 'superadmin' ? 'admin' : role;
+  if (!['admin', 'employee', 'client'].includes(roleKey)) return;
+  // Deactivate the other system roles of this user
+  await db.query(
+    `UPDATE user_roles ur JOIN roles r ON r.id = ur.role_id
+        SET ur.is_active = FALSE
+      WHERE ur.user_id = ? AND r.role_key IN ('admin', 'employee', 'client') AND r.role_key <> ?`,
+    [userId, roleKey]
+  );
+  await db.query(
+    `INSERT INTO user_roles (user_id, role_id, granted_by, is_active)
+     SELECT ?, r.id, ?, TRUE FROM roles r WHERE r.role_key = ?
+     ON DUPLICATE KEY UPDATE is_active = TRUE`,
+    [userId, grantedBy, roleKey]
+  );
+}
+
+const SUPERADMIN_PROTECTED = 'El superadministrador del sistema no puede modificarse desde aquí';
 
 /**
  * Lista usuarios (admin y empleados)
@@ -144,6 +170,9 @@ export const createUser: RequestHandler = async (req: any, res) => {
 
     const userId = result.insertId;
 
+    // Sincronizar rol del sistema en user_roles (fuente de requirePermission)
+    await syncSystemRole(req.db, userId, role, req.user.sub);
+
     // Asignar a workspaces
     const workspaceIds = workspaces.length > 0 ? workspaces : [currentWorkspaceId];
 
@@ -187,8 +216,18 @@ export const updateUser: RequestHandler = async (req: any, res) => {
       return res.status(404).json({ message: 'Usuario no encontrado' });
     }
 
+    // Superadmin: nadie puede degradarlo ni editarlo desde user-management (salvo él mismo, sin cambio de rol)
+    if (isSuperadmin(existing[0].role)) {
+      if (Number(id) !== Number(req.user.sub) || (role && role !== 'superadmin')) {
+        return res.status(403).json({ message: SUPERADMIN_PROTECTED });
+      }
+    }
+    if (role === 'superadmin') {
+      return res.status(403).json({ message: 'No se puede asignar el rol superadmin' });
+    }
+
     // No permitir cambiar rol de admin a algo menor si es el único admin
-    if (existing[0].role === 'admin' && role !== 'admin') {
+    if (existing[0].role === 'admin' && role && role !== 'admin') {
       const [admins]: any = await req.db.query(
         "SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND is_active = TRUE"
       );
@@ -233,6 +272,10 @@ export const updateUser: RequestHandler = async (req: any, res) => {
       );
     }
 
+    if (role && ['admin', 'employee'].includes(role) && role !== existing[0].role) {
+      await syncSystemRole(req.db, Number(id), role, req.user.sub);
+    }
+
     res.json({ message: 'Usuario actualizado' });
   } catch (error) {
     console.error('Error updating user:', error);
@@ -255,12 +298,16 @@ export const changePassword: RequestHandler = async (req: any, res) => {
 
     // Verificar que existe
     const [existing]: any = await req.db.query(
-      'SELECT id FROM users WHERE id = ?',
+      'SELECT id, role FROM users WHERE id = ?',
       [id]
     );
 
     if (!existing.length) {
       return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    if (isSuperadmin(existing[0].role) && Number(id) !== Number(req.user.sub)) {
+      return res.status(403).json({ message: SUPERADMIN_PROTECTED });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -294,6 +341,13 @@ export const toggleUserStatus: RequestHandler = async (req: any, res) => {
 
     if (!existing.length) {
       return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    if (isSuperadmin(existing[0].role)) {
+      return res.status(403).json({ message: SUPERADMIN_PROTECTED });
+    }
+    if (Number(id) === Number(req.user.sub) && !is_active) {
+      return res.status(400).json({ message: 'No puedes desactivarte a ti mismo' });
     }
 
     // No permitir desactivar al último admin activo
@@ -331,7 +385,7 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
     const currentUserId = req.user.sub;
 
     // No permitir eliminarse a sí mismo
-    if (parseInt(id) === currentUserId) {
+    if (Number(id) === Number(currentUserId)) {
       return res.status(400).json({ message: 'No puedes eliminarte a ti mismo' });
     }
 
@@ -343,6 +397,10 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
 
     if (!existing.length) {
       return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    if (isSuperadmin(existing[0].role)) {
+      return res.status(403).json({ message: SUPERADMIN_PROTECTED });
     }
 
     // No permitir eliminar al último admin
@@ -385,12 +443,16 @@ export const updateUserRoles: RequestHandler = async (req: any, res) => {
 
     // Verificar que el usuario existe
     const [existing]: any = await req.db.query(
-      'SELECT id FROM users WHERE id = ?',
+      'SELECT id, role FROM users WHERE id = ?',
       [id]
     );
 
     if (!existing.length) {
       return res.status(404).json({ message: 'Usuario no encontrado' });
+    }
+
+    if (isSuperadmin(existing[0].role)) {
+      return res.status(403).json({ message: SUPERADMIN_PROTECTED });
     }
 
     // Desactivar roles actuales

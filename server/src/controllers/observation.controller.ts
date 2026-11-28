@@ -1,4 +1,6 @@
 import { Request, Response } from "express";
+import { isAdminRole } from "../middleware/rbac";
+import { clientInRequestScope, findRowInScope } from "../middleware/resolveWorkspace";
 
 /**
  * POST /observations
@@ -21,6 +23,11 @@ export async function createObservation(req: Request, res: Response) {
       return res.status(400).json({
         message: "La calificación debe estar entre 1 y 5"
       });
+    }
+
+    // El cliente debe pertenecer al workspace actual
+    if (!(await clientInRequestScope(req, client_user_id))) {
+      return res.status(404).json({ message: "Cliente no encontrado" });
     }
 
     // Verificar que la tarea existe
@@ -64,6 +71,9 @@ export async function createObservation(req: Request, res: Response) {
 export async function getClientObservations(req: Request, res: Response) {
   try {
     const { id: clientId } = req.params;
+    if (!(await clientInRequestScope(req, clientId))) {
+      return res.status(404).json({ message: "Cliente no encontrado" });
+    }
 
     const [observations] = await req.db!.query(
       `SELECT
@@ -105,6 +115,9 @@ export async function getClientObservations(req: Request, res: Response) {
 export async function getPrimaryObservation(req: Request, res: Response) {
   try {
     const { id: clientId } = req.params;
+    if (!(await clientInRequestScope(req, clientId))) {
+      return res.status(404).json({ message: "Cliente no encontrado" });
+    }
 
     const [[observation]]: any = await req.db!.query(
       `SELECT
@@ -150,12 +163,12 @@ export async function togglePrimaryObservation(req: Request, res: Response) {
       [id]
     );
 
-    if (!observation) {
+    if (!observation || !(await findRowInScope(req, "task_observations", id))) {
       return res.status(404).json({ message: "Observación no encontrada" });
     }
 
     // Solo admin puede marcar como primordial
-    if (userRole !== "admin") {
+    if (!isAdminRole(userRole)) {
       return res.status(403).json({
         message: "Solo administradores pueden marcar observaciones como primordiales"
       });
@@ -210,12 +223,12 @@ export async function deleteObservation(req: Request, res: Response) {
       [id]
     );
 
-    if (!observation) {
+    if (!observation || !(await findRowInScope(req, "task_observations", id))) {
       return res.status(404).json({ message: "Observación no encontrada" });
     }
 
     // Solo el autor o un admin puede eliminar
-    if (userRole !== "admin" && observation.created_by_user_id !== userId) {
+    if (!isAdminRole(userRole) && Number(observation.created_by_user_id) !== Number(userId)) {
       return res.status(403).json({
         message: "No tienes permiso para eliminar esta observación"
       });

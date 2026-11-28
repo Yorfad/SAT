@@ -1,4 +1,6 @@
 import { RequestHandler } from "express";
+import { isAdminRole } from "../middleware/rbac";
+import { findRowInScope } from "../middleware/resolveWorkspace";
 
 /**
  * GET /api/pool
@@ -52,6 +54,9 @@ export const listPoolItems: RequestHandler = async (req: any, res: any) => {
     } else if (isConsolidated && accessibleIds.length > 0) {
       query += ` AND cp_profile.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      query += ` AND 1=0`;
     }
 
     if (status) {
@@ -144,6 +149,10 @@ export const takePoolItem: RequestHandler = async (req: any, res: any) => {
   const userId = req.user.id;
 
   try {
+    if (!(await findRowInScope(req, 'client_pool', id))) {
+      return res.status(404).json({ error: 'Item no encontrado' });
+    }
+
     // Verificar que el item esté disponible
     const [items]: any = await req.db.query(
       `SELECT status, assigned_to_user_id FROM client_pool WHERE id = ?`,
@@ -188,6 +197,10 @@ export const completePoolItem: RequestHandler = async (req: any, res: any) => {
   const userId = req.user.id;
 
   try {
+    if (!(await findRowInScope(req, 'client_pool', id))) {
+      return res.status(404).json({ error: 'Item no encontrado' });
+    }
+
     // Verificar que el usuario tenga asignado este item o sea admin
     const [items]: any = await req.db.query(
       `SELECT assigned_to_user_id, status FROM client_pool WHERE id = ?`,
@@ -200,7 +213,7 @@ export const completePoolItem: RequestHandler = async (req: any, res: any) => {
 
     const item = items[0];
 
-    if (req.user.role !== 'admin' && item.assigned_to_user_id !== userId) {
+    if (!isAdminRole(req.user.role) && item.assigned_to_user_id !== userId) {
       return res.status(403).json({ error: 'No tienes permiso para completar este item' });
     }
 
@@ -231,6 +244,9 @@ export const cancelPoolItem: RequestHandler = async (req: any, res: any) => {
   const { notes } = req.body;
 
   try {
+    if (!(await findRowInScope(req, 'client_pool', id))) {
+      return res.status(404).json({ error: 'Item no encontrado' });
+    }
     await req.db.query(
       `UPDATE client_pool SET status = 'cancelled', notes = ? WHERE id = ?`,
       [notes || null, id]
@@ -262,6 +278,9 @@ export const getPoolStats: RequestHandler = async (req: any, res: any) => {
   } else if (isConsolidated && accessibleIds.length > 0) {
     workspaceFilter = `AND cp_profile.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
     wsParams.push(...accessibleIds);
+  } else {
+    // Alcance vacío: no devolver datos de ningún workspace
+    workspaceFilter = 'AND 1=0';
   }
 
   try {

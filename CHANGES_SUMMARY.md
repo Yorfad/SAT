@@ -1,5 +1,83 @@
 # Resumen de Cambios Implementados
 
+## Roles, permisos, navbar, dashboards y Finanzas Consolidadas (2026-11-28)
+
+### Dos niveles de administración
+- **superadmin**: nivel más alto, un único usuario (`admin@acme.com`, migración `029`). Pasa todo guard que admita `admin`, ve todos los workspaces activos y es el **único con acceso a finanzas**. Protegido: no se puede borrar, desactivar, degradar ni cambiar su contraseña desde user-management; nadie puede crear ni asignar el rol `superadmin`.
+- **admin**: administra su(s) workspace(s) por membresía. **Sin finanzas** (403).
+- `requireRoles` tiene una sola implementación (`server/src/middleware/rbac.ts`, re-exportada por `auth.ts`): sin usuario => 401, rol no permitido => 403, `superadmin` satisface listas con `admin`.
+- `requirePermission` y variantes: `admin` y `superadmin` pasan sin consultar la BD (equivale a `permissions: ['*']`).
+- `users.role` es la autoridad para rutas; `user_roles` se sincroniza al crear/cambiar rol (`syncSystemRole`) y con la migración `028` (backfill).
+- Permisos de sesión corregidos (`buildPermissionKeys`): se filtraba por `p.granted` (inexistente) y siempre devolvía `[]`; ahora usa `is_granted`. El login de clientes también devuelve `permissions`.
+
+### Matriz de roles (backend)
+
+| Grupo | Roles |
+|---|---|
+| `/api/admin/dashboard/*` (summary, projections, financial-overview, caja-personal, balance-general, metricas-financieras) | superadmin |
+| `/api/finance/consolidated` (NUEVO) | superadmin |
+| `/api/expenses` (todo), `/api/expense-categories` (todo), `/api/external-incomes` (todo) | superadmin |
+| `/api/operational-costs/summary`, `/api/cash-payments/summary` | superadmin |
+| `/api/stats` | admin, employee (`revenueThisMonth` solo se incluye para superadmin) |
+| `/api/cash-payments` (clients, history, POST), `/api/payments` | admin, employee (registro operativo de cobros) |
+| `/api/operational-costs` (lista, POST, PATCH, service/:id) | admin, employee; DELETE admin |
+| `/api/board` | admin, employee |
+| `/api/user-management/*`, `/api/workspaces` (GET/POST) | admin |
+| `/api/auth/register` (público) | solo crea `client` (se ignoran `role` y `workspace_id` del body) |
+| `/api/workspaces/dashboard/consolidated` | ELIMINADO (reemplazado por `/api/finance/consolidated`) |
+
+### Seguridad corregida
+- **C1** registro público ya no acepta `role` admin/employee.
+- **C2** `GET /api/services/files/:filename` sanitiza el nombre (solo nombre base dentro de `uploads/`) => 400 ante `../`. `resolveUploadPath` devuelve `null` si la ruta sale del directorio.
+- **C3** `GET /api/invoices/:id/items` y `/artifacts`: un cliente solo ve sus facturas (403); el staff solo las de su alcance de workspace (404).
+- **A2** alcance vacío (consolidado sin workspaces) => filtro `1=0`, nunca "todos" (`buildWorkspaceFilter`, `getWorkspaceFilterSQL` y ~20 controladores).
+- **A3** UPDATE/DELETE verifican el workspace: gastos, costos operativos, infracciones, observaciones, prioridades y pool (404 si está fuera de alcance). `observations` y `priorities` ahora usan `resolveWorkspace`/`loadWorkspaceId`.
+- ACL por recurso (`permission.service.ts`) corregida a `users.assigned_to_user_id` y `monthly_invoices.client_user_id`.
+
+### Regla de gastos compartidos (`is_shared`)
+Un gasto compartido se muestra si pertenece a un workspace accesible del usuario, si no tiene workspace o si lo creó el propio usuario. En el consolidado de finanzas se cuenta **una sola vez** en el bucket "Compartidos".
+
+### Fuente única de ingresos
+- Ingreso = monto efectivamente registrado como pagado en **`client_payments`** (por `payment_date`).
+- Todo registro de pago (`POST /api/cash-payments`, `PATCH /api/invoices/:id/payments`, `POST /api/payments/register/:id`) inserta en `client_payments` y deriva `monthly_invoices.amount_paid/balance/payment_status` en la misma transacción (`recordInvoicePayment`, `withTransaction` en `invoice.controller.ts`). Una corrección a la baja genera un pago negativo.
+- Todos los dashboards (summary, incomeByMonth, financial-overview, caja, balance, métricas, `revenueThisMonth`) y el consolidado calculan ingresos desde `client_payments`; nunca se suman ambas tablas.
+- Histórico: migración `030_backfill_client_payments.sql` (pendiente) y diagnóstico `server/scripts/diagnose-income-consistency.sql`.
+
+### Dashboards corregidos (`admin-dashboard.controller.ts`)
+- Costos operativos: se restan una sola vez (pasivos). Se eliminó `gananciaOperacional` de activos (antes la contribución neta era revenue - 2·cost). Activos = pagos registrados + ingresos externos.
+- `incomeByMonth`: exactamente los 12 meses que terminan en el periodo seleccionado, con ceros.
+- `expensesByCategory`: mismo criterio que los totales (únicos del mes + recurrentes activos).
+- `clientBreakdown` de proyecciones: subconsultas agregadas (sin fan-out ni `SUM(DISTINCT)`).
+- Métricas financieras: usan `year`/`month`; el aging es foto al día (`asOf`).
+- Caja y Balance: históricos al día (`historico: true`, `asOf`); los recurrentes cuentan cada mes transcurrido y se restan costos operativos.
+- Facturas y costos sin `workspace_id` (p.ej. generadas por el scheduler) usan el workspace del perfil del cliente.
+- `POST /api/operational-costs` ahora guarda `workspace_id`.
+
+### Finanzas Consolidadas (superadmin)
+`GET /api/finance/consolidated?from=YYYY-MM&to=YYYY-MM` (por defecto, últimos 12 meses; máximo 24; 400 si `from > to` o formato inválido). Agrega **todos los workspaces activos**; el header `X-Workspace` se ignora.
+
+Respuesta: `range`, `workspaces`, `totals` (ingresos, ingresosExternos, gastosUnicos, gastosRecurrentes, costosOperativos, gananciaNeta, saldosClientes, porCobrar), `byWorkspace[]`, `shared`, `unassigned`, `monthly[]`.
+
+Fórmulas: `gananciaNeta = ingresos + ingresosExternos - gastosUnicos - gastosRecurrentes - costosOperativos`; `totals = Σ byWorkspace + shared + unassigned`. Saldos a favor y por cobrar son foto al momento de la consulta. Página: `/admin/finance-consolidated`.
+
+### Frontend
+- `front/src/config/navigation.ts`: `ROUTE_ROLES` (guards de `main.tsx`) y `NAV_SECTIONS`.
+- Navbar por secciones: **Administración** (admin/superadmin) con subsección **Finanzas** solo para superadmin (Dashboard Financiero, Gestión Financiera, Finanzas Consolidadas) + Gestión Clientes, Servicios, Bundles, Invitaciones, Campos de Cliente, Workspaces, Usuarios, Roles y Permisos; **Usuario** (admin/employee): Mis Clientes, Tareas Pendientes, Historial Tareas, Brigada, Cobros; **Usuario** (client): Mi Panel.
+- `/admin/dashboard` y `/admin/finance-consolidated`: solo superadmin. `/admin/financial`: admin/employee ven solo "Cobros" sin totales; las pestañas Ingresos y Gastos son solo para superadmin. `/admin/brigade` ahora tiene guard.
+- Inicio por rol: superadmin => `/admin/dashboard`; admin/employee => `/admin/tasks`; client => `/client/dashboard`.
+- Al cambiar de workspace se invalidan todas las consultas; las claves del dashboard incluyen el workspace. La lógica de vista consolidada vive en `WorkspaceContext` (sin `setTimeout`).
+
+### Pruebas
+- server: `npm test` (Vitest + Supertest) — unitarias y matriz de roles/regresiones con BD falsa; pruebas de BD real en `tests/integration/db/` (requieren `sat_test` y `RUN_DB_TESTS=1`).
+- front: `npm test` (Vitest + Testing Library): `navigation.test.ts`, `AppLayout.test.tsx`, `Protected.test.tsx`.
+
+### Migraciones nuevas (NO ejecutadas; hacer backup antes)
+- `028_sync_user_roles.sql` — backfill de `user_roles`.
+- `029_superadmin_admin_acme.sql` — `admin@acme.com` => `superadmin`.
+- `030_backfill_client_payments.sql` — pagos históricos sin `client_payments`.
+
+---
+
 ## 🚀 Sistema de Recurrencia de Servicios (2025-01-02)
 
 ### **Vista Previa de Archivos Mejorada**

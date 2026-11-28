@@ -1,5 +1,6 @@
 import { RequestHandler } from 'express';
 import { WorkspaceService } from '../services/workspace.service';
+import { isSuperadmin } from '../middleware/rbac';
 
 /**
  * Listar workspaces del usuario actual
@@ -27,7 +28,7 @@ export const getWorkspace: RequestHandler = async (req: any, res) => {
     const { id } = req.params;
 
     // Verificar acceso
-    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, Number(id));
+    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, Number(id), req.user.role);
     if (!hasAccess) {
       return res.status(403).json({ message: 'No tienes acceso a este workspace' });
     }
@@ -106,7 +107,7 @@ export const updateWorkspace: RequestHandler = async (req: any, res) => {
     } = req.body;
 
     // Verificar que tenga rol de admin u owner en el workspace
-    const role = await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id));
+    const role = (isSuperadmin(req.user.role) ? 'owner' : await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id)));
     if (!role || !['owner', 'admin'].includes(role)) {
       return res.status(403).json({ message: 'No tienes permisos para modificar este workspace' });
     }
@@ -148,7 +149,7 @@ export const deleteWorkspace: RequestHandler = async (req: any, res) => {
     const { id } = req.params;
 
     // Verificar que sea owner del workspace
-    const role = await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id));
+    const role = (isSuperadmin(req.user.role) ? 'owner' : await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id)));
     if (role !== 'owner') {
       return res.status(403).json({ message: 'Solo el propietario puede eliminar el workspace' });
     }
@@ -177,7 +178,7 @@ export const getWorkspaceUsers: RequestHandler = async (req: any, res) => {
     const workspaceService = new WorkspaceService(req.db);
     const { id } = req.params;
 
-    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, Number(id));
+    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, Number(id), req.user.role);
     if (!hasAccess) {
       return res.status(403).json({ message: 'No tienes acceso a este workspace' });
     }
@@ -205,7 +206,7 @@ export const assignUserToWorkspace: RequestHandler = async (req: any, res) => {
     }
 
     // Verificar permisos (debe ser owner o admin del workspace)
-    const myRole = await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id));
+    const myRole = (isSuperadmin(req.user.role) ? 'owner' : await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id)));
     if (!myRole || !['owner', 'admin'].includes(myRole)) {
       return res.status(403).json({ message: 'No tienes permisos para asignar usuarios' });
     }
@@ -240,7 +241,7 @@ export const removeUserFromWorkspace: RequestHandler = async (req: any, res) => 
     const { id, userId } = req.params;
 
     // Verificar permisos
-    const myRole = await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id));
+    const myRole = (isSuperadmin(req.user.role) ? 'owner' : await workspaceService.getUserRoleInWorkspace(req.user.id, Number(id)));
     if (!myRole || !['owner', 'admin'].includes(myRole)) {
       return res.status(403).json({ message: 'No tienes permisos para remover usuarios' });
     }
@@ -261,7 +262,8 @@ export const removeUserFromWorkspace: RequestHandler = async (req: any, res) => 
 };
 
 /**
- * Cambiar workspace activo del usuario (guarda preferencia)
+ * Validar el cambio de workspace activo del usuario.
+ * No persiste preferencia en servidor: el workspace activo se guarda en el cliente (header X-Workspace).
  * POST /api/workspaces/switch
  */
 export const switchWorkspace: RequestHandler = async (req: any, res) => {
@@ -273,7 +275,7 @@ export const switchWorkspace: RequestHandler = async (req: any, res) => {
       return res.status(400).json({ message: 'workspace_id es requerido' });
     }
 
-    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, workspace_id);
+    const hasAccess = await workspaceService.userHasAccessToWorkspace(req.user.id, workspace_id, req.user.role);
     if (!hasAccess) {
       return res.status(403).json({ message: 'No tienes acceso a este workspace' });
     }
@@ -287,91 +289,6 @@ export const switchWorkspace: RequestHandler = async (req: any, res) => {
   } catch (error) {
     console.error('Error switching workspace:', error);
     res.status(500).json({ message: 'Error al cambiar workspace' });
-  }
-};
-
-/**
- * Dashboard consolidado - métricas de todos los workspaces
- * GET /api/workspaces/dashboard/consolidated
- */
-export const getConsolidatedDashboard: RequestHandler = async (req: any, res) => {
-  try {
-    const workspaceService = new WorkspaceService(req.db);
-    const userWorkspaces = await workspaceService.getUserWorkspaces(req.user.id);
-    const workspaceIds = userWorkspaces.map(w => w.id);
-
-    if (workspaceIds.length === 0) {
-      return res.json({
-        period: { year: new Date().getFullYear(), month: new Date().getMonth() + 1 },
-        totals: { ingresos: 0, gastos: 0, gananciaNeta: 0 },
-        byWorkspace: []
-      });
-    }
-
-    const { year, month } = req.query;
-    const currentYear = year ? parseInt(year as string) : new Date().getFullYear();
-    const currentMonth = month ? parseInt(month as string) : new Date().getMonth() + 1;
-
-    const placeholders = workspaceIds.map(() => '?').join(',');
-
-    // Obtener ingresos por workspace
-    const [ingresosData]: any = await req.db.query(`
-      SELECT
-        w.id as workspace_id,
-        w.name as workspace_name,
-        w.color,
-        COALESCE(SUM(mi.amount_paid), 0) as ingresos
-      FROM workspaces w
-      LEFT JOIN monthly_invoices mi ON mi.workspace_id = w.id
-        AND mi.invoice_year = ? AND mi.invoice_month = ?
-        AND mi.payment_status IN ('paid', 'partial')
-      WHERE w.id IN (${placeholders})
-      GROUP BY w.id, w.name, w.color
-    `, [currentYear, currentMonth, ...workspaceIds]);
-
-    // Obtener gastos por workspace
-    const [gastosData]: any = await req.db.query(`
-      SELECT
-        workspace_id,
-        COALESCE(SUM(amount), 0) as gastos
-      FROM expenses
-      WHERE workspace_id IN (${placeholders})
-        AND expense_year = ? AND expense_month = ?
-        AND is_active = TRUE
-      GROUP BY workspace_id
-    `, [...workspaceIds, currentYear, currentMonth]);
-
-    // Combinar datos
-    const gastosMap = new Map(gastosData.map((g: any) => [g.workspace_id, Number(g.gastos)]));
-
-    const byWorkspace = ingresosData.map((ws: any) => {
-      const ingresos = Number(ws.ingresos);
-      const gastos = Number(gastosMap.get(ws.workspace_id) || 0);
-      return {
-        workspace_id: ws.workspace_id,
-        workspace_name: ws.workspace_name,
-        color: ws.color,
-        ingresos,
-        gastos,
-        gananciaNeta: ingresos - gastos
-      };
-    });
-
-    // Calcular totales
-    const totals = byWorkspace.reduce((acc: any, ws: any) => ({
-      ingresos: acc.ingresos + ws.ingresos,
-      gastos: acc.gastos + ws.gastos,
-      gananciaNeta: acc.gananciaNeta + ws.gananciaNeta
-    }), { ingresos: 0, gastos: 0, gananciaNeta: 0 });
-
-    res.json({
-      period: { year: currentYear, month: currentMonth },
-      totals,
-      byWorkspace
-    });
-  } catch (error) {
-    console.error('Error getting consolidated dashboard:', error);
-    res.status(500).json({ message: 'Error al obtener dashboard consolidado' });
   }
 };
 

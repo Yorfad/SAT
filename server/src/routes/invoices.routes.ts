@@ -39,8 +39,37 @@ router.get("/files/:fileId", requireRoles("admin","employee","client"), download
 router.post("/:invoiceId/checklist/default", requireRoles("admin","employee"), createDefaultChecklist);
 router.patch("/checklist/:taskId", requireRoles("admin","employee"), markChecklistTask);
 
+/**
+ * Ownership/scope check for invoice sub-resources.
+ * client: only own invoices (403). staff: invoice must belong to the current workspace scope (404).
+ * Returns the HTTP status to answer with, or null when access is allowed.
+ */
+export async function checkInvoiceAccess(req: any, invoiceId: string | number): Promise<number | null> {
+  const [rows]: any = await req.db!.query(
+    `SELECT mi.id, mi.client_user_id, COALESCE(mi.workspace_id, cp.workspace_id) AS workspace_id
+       FROM monthly_invoices mi
+       LEFT JOIN clients_profiles cp ON cp.user_id = mi.client_user_id
+      WHERE mi.id = ?`,
+    [invoiceId]
+  );
+  const inv = rows?.[0];
+  const me = req.user;
+  if (!inv) return 404;
+  if (me.role === "client") {
+    return Number(inv.client_user_id) === Number(me.sub) ? null : 403;
+  }
+  if (inv.workspace_id == null) return null; // legacy rows without workspace
+  if (req.isConsolidatedView) {
+    const ids: number[] = req.accessibleWorkspaceIds || [];
+    return ids.map(Number).includes(Number(inv.workspace_id)) ? null : 404;
+  }
+  return Number(req.workspaceId) === Number(inv.workspace_id) ? null : 404;
+}
+
 router.get("/:invoiceId/items", requireRoles("admin","employee","client"), async (req,res)=>{
   const { invoiceId } = req.params;
+  const denied = await checkInvoiceAccess(req, invoiceId);
+  if (denied) return res.status(denied).json({ message: denied === 403 ? "No autorizado" : "Factura no encontrada" });
   const [rows] = await req.db!.query(
     `SELECT i.id, s.service_name, i.quantity, i.unit_price, i.subtotal
        FROM invoice_service_items i JOIN services s ON s.id=i.service_id
@@ -50,6 +79,8 @@ router.get("/:invoiceId/items", requireRoles("admin","employee","client"), async
 
 router.get("/:invoiceId/artifacts", requireRoles("admin","employee","client"), async (req,res)=>{
   const { invoiceId } = req.params;
+  const denied = await checkInvoiceAccess(req, invoiceId);
+  if (denied) return res.status(denied).json({ message: denied === 403 ? "No autorizado" : "Factura no encontrada" });
   const [rows]: any = await req.db!.query(
     `SELECT ia.id, ia.status, ia.uploaded_file_id, sa.code, sa.name
        FROM invoice_artifacts ia

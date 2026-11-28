@@ -10,6 +10,39 @@ Sistema completo de control de acceso basado en roles (RBAC) con:
 - Auditoría de accesos
 - Soporte para expiración de permisos
 
+## Implementación en SAT (estado real del código)
+
+> Esta sección describe lo que hace hoy el código de SAT. Los fragmentos de las secciones
+> siguientes son una guía genérica para reutilizar el módulo.
+
+### Dos sistemas de roles y cómo se sincronizan
+
+| Fuente | Uso | Dónde |
+|---|---|---|
+| `users.role` (ENUM `superadmin`, `admin`, `employee`, `client`) | **Autoridad para los guards de rutas** (`requireRoles`). Viaja en el JWT. | `server/src/middleware/rbac.ts` (única implementación; `auth.ts` la re-exporta) |
+| `user_roles` + `role_permissions` + `user_permissions` | Fuente de `requirePermission` (RBAC granular) y de `permissions` en la sesión | `server/src/middleware/permissions.ts`, `server/src/services/permission.service.ts` |
+
+- `createUser` y `updateUser` (cambio de rol) sincronizan la fila del rol de sistema en `user_roles`
+  (`syncSystemRole` en `user-management.controller.ts`). `superadmin` se mapea a la fila `admin` de `roles`.
+- Migración `028_sync_user_roles.sql`: backfill de `user_roles` para usuarios existentes (pendiente de ejecutar, con backup).
+- Permisos de sesión (`buildPermissionKeys` en `auth.controller.ts`): `admin`/`superadmin` => `['*']`;
+  el resto => claves con `is_granted = TRUE` (antes se filtraba por `p.granted`, que no existe, y siempre salía `[]`).
+
+### Dos niveles de administración
+
+| Rol | Alcance | Notas |
+|---|---|---|
+| `superadmin` | Nivel más alto, **un único usuario** (`admin@acme.com`, migración `029`). Todos los workspaces activos. | Pasa todo guard que admita `admin`. **Único con acceso a finanzas.** No se puede borrar, desactivar, degradar ni cambiar su contraseña desde user-management; nadie puede crear ni asignar el rol `superadmin`. No aparece en el listado de usuarios. |
+| `admin` | Administración de su(s) workspace(s) por membresía (`user_workspaces`). | Sin acceso a finanzas (403). Conserva `permissions: ['*']` para `requirePermission`. |
+| `employee` | Operación diaria: clientes asignados, tareas, brigada, registro de cobros. | Sin finanzas ni totales. |
+| `client` | Su propio panel. | — |
+
+Reglas de `requireRoles` (backend) y `roleAllowed` (frontend, `front/src/config/navigation.ts`):
+- `requireRoles("admin")` => pasan `admin` y `superadmin`.
+- `requireRoles("superadmin")` => solo `superadmin` (rutas financieras).
+- Sin usuario autenticado => 401; rol no permitido => 403.
+- `requirePermission` / `requireAnyPermission` / `requireAllPermissions` / `requireResourceAccess`: `admin` y `superadmin` pasan sin consultar la BD.
+
 ## Casos de Uso
 
 - Paneles administrativos con múltiples niveles de acceso
@@ -286,19 +319,15 @@ WHERE r.role_key = 'admin';
 import { Request, Response, NextFunction } from "express";
 
 /**
- * Middleware básico: verificar que el usuario tenga uno de los roles especificados
+ * Middleware básico: verificar que el usuario tenga uno de los roles especificados.
+ * superadmin satisface cualquier lista que incluya "admin" (NO es un bypass total:
+ * una ruta requireRoles("client") o requireRoles("employee") sigue negándole el acceso).
  */
-export function requireRoles(...roles: string[]) {
+export function requireRoles(...roles: AppRole[]) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const userRole = (req as any).user?.role;
-
-    // Superadmin tiene acceso total
-    if (userRole === 'superadmin') return next();
-
-    if (!userRole || !roles.includes(userRole)) {
-      return res.status(403).json({ message: "Acceso denegado" });
-    }
-
+    const user = (req as any).user;
+    if (!user) return res.status(401).json({ message: "No autenticado" });
+    if (!roleSatisfies(user.role, roles)) return res.status(403).json({ message: "Acceso denegado" });
     next();
   };
 }
@@ -314,8 +343,8 @@ export function requirePermission(permissionKey: string) {
       return res.status(401).json({ message: "No autenticado" });
     }
 
-    // Superadmin tiene acceso total
-    if (req.user?.role === 'superadmin') return next();
+    // admin y superadmin tienen todos los permisos ('*')
+    if (req.user?.role === 'admin' || req.user?.role === 'superadmin') return next();
 
     try {
       // Verificar permiso efectivo
@@ -750,7 +779,8 @@ import * as ctrl from "../controllers/roles-permissions.controller";
 
 const router = Router();
 router.use(authenticateToken);
-router.use(requireRoles("admin", "superadmin"));
+// En SAT estas rutas usan requirePermission por endpoint (admin y superadmin pasan siempre)
+router.use(requireRoles("admin"));
 
 // Roles
 router.get("/roles", ctrl.listRoles);
@@ -917,7 +947,7 @@ export function PermissionMatrix({ roleId, matrix, actions, onSave }: MatrixProp
 6. Crear los roles iniciales según necesidad
 
 **Consideraciones:**
-- Superadmin siempre tiene acceso total (hardcodeado en middleware)
+- En SAT, superadmin satisface todo guard que admita admin y es el único con acceso a finanzas; admin y superadmin pasan requirePermission sin consultar la BD
 - Los permisos directos de usuario sobrescriben los de rol
 - Los roles del sistema (`is_system_role = TRUE`) no se pueden eliminar
 - La vista `v_user_effective_permissions` calcula permisos en tiempo real

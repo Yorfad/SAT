@@ -157,6 +157,9 @@ export async function getMyAssignedClients(req: Request, res: Response) {
     } else if (isConsolidated && accessibleIds.length > 0) {
       workspaceFilter = `AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     // Query para obtener clientes asignados con todos sus servicios

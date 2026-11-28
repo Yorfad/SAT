@@ -277,9 +277,10 @@ export class PermissionService {
   private async canAccessClient(userId: number, clientId: number): Promise<boolean> {
     const query = `
       SELECT COUNT(*) as count
-      FROM clients_profiles cp
-      WHERE cp.user_id = ?
-        AND (cp.assigned_employee_id = ? OR ? = cp.user_id)
+      FROM users c
+      WHERE c.id = ?
+        AND c.role = 'client'
+        AND (c.assigned_to_user_id = ? OR c.id = ?)
     `;
 
     const [rows] = await this.db.execute<RowDataPacket[]>(query, [clientId, userId, userId]);
@@ -296,10 +297,10 @@ export class PermissionService {
     const query = `
       SELECT COUNT(*) as count
       FROM monthly_service_checklist msc
-      JOIN monthly_invoices mi ON mi.id = msc.monthly_invoice_id
-      JOIN clients_profiles cp ON cp.user_id = mi.user_id
+      JOIN monthly_invoices mi ON mi.id = msc.invoice_id
+      JOIN users c ON c.id = mi.client_user_id
       WHERE msc.id = ?
-        AND (cp.assigned_employee_id = ? OR mi.user_id = ?)
+        AND (c.assigned_to_user_id = ? OR mi.client_user_id = ?)
     `;
 
     const [rows] = await this.db.execute<RowDataPacket[]>(query, [taskId, userId, userId]);
@@ -316,9 +317,9 @@ export class PermissionService {
     const query = `
       SELECT COUNT(*) as count
       FROM monthly_invoices mi
-      LEFT JOIN clients_profiles cp ON cp.user_id = mi.user_id
+      LEFT JOIN users c ON c.id = mi.client_user_id
       WHERE mi.id = ?
-        AND (mi.user_id = ? OR cp.assigned_employee_id = ?)
+        AND (mi.client_user_id = ? OR c.assigned_to_user_id = ?)
     `;
 
     const [rows] = await this.db.execute<RowDataPacket[]>(query, [invoiceId, userId, userId]);

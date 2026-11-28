@@ -1,4 +1,6 @@
 import { Request, Response } from "express";
+import { isSuperadmin } from "../middleware/rbac";
+import { buildWorkspaceFilter } from "../middleware/resolveWorkspace";
 
 /**
  * GET /stats
@@ -10,21 +12,13 @@ export async function getStats(req: Request, res: Response) {
     const isConsolidated = (req as any).isConsolidatedView;
     const accessibleIds = (req as any).accessibleWorkspaceIds || [];
 
-    // Construir filtros de workspace usando user_workspaces
-    let workspaceJoin = '';
-    let workspaceFilter = '';
-    const params: any[] = [];
-
-    if (!isConsolidated && workspaceId) {
-      workspaceJoin = 'JOIN user_workspaces uw ON uw.user_id = u.id';
-      workspaceFilter = 'AND uw.workspace_id = ?';
-      params.push(workspaceId);
-    } else if (isConsolidated && accessibleIds.length > 0) {
-      workspaceJoin = 'JOIN user_workspaces uw ON uw.user_id = u.id';
-      const placeholders = accessibleIds.map(() => '?').join(',');
-      workspaceFilter = `AND uw.workspace_id IN (${placeholders})`;
-      params.push(...accessibleIds);
-    }
+    // Filtro de workspace con EXISTS (evita duplicar filas cuando un usuario tiene varias membresías).
+    // Alcance vacío => 1=0 (nunca sin filtro).
+    const wsMembership = buildWorkspaceFilter(!!isConsolidated, workspaceId, accessibleIds, 'uw.workspace_id');
+    const workspaceJoin = '';
+    const workspaceFilter = `AND EXISTS (SELECT 1 FROM user_workspaces uw WHERE uw.user_id = u.id AND ${wsMembership.clause})`;
+    const params: any[] = [...wsMembership.params];
+    const wsServices = buildWorkspaceFilter(!!isConsolidated, workspaceId, accessibleIds, 'workspace_id');
 
     // 1. Total de clientes activos
     const [clientsResult]: any = await req.db!.query(`
@@ -83,22 +77,24 @@ export async function getStats(req: Request, res: Response) {
     const [servicesResult]: any = await req.db!.query(`
       SELECT COUNT(*) as total
       FROM services
-      WHERE is_active = TRUE
-    `);
+      WHERE is_active = TRUE AND (is_global = TRUE OR ${wsServices.clause})
+    `, [...wsServices.params]);
     const activeServices = servicesResult[0]?.total || 0;
 
-    // 6. Ingresos del mes (suma de facturas pagadas)
-    const [revenueResult]: any = await req.db!.query(`
-      SELECT COALESCE(SUM(amount_paid), 0) as total
-      FROM monthly_invoices mi
-      JOIN users u ON u.id = mi.client_user_id
-      ${workspaceJoin}
-      WHERE mi.invoice_year = ?
-        AND mi.invoice_month = ?
-        AND u.is_active = 1
-        ${workspaceFilter}
-    `, [currentYear, currentMonth, ...params]);
-    const revenueThisMonth = parseFloat(revenueResult[0]?.total || 0);
+    // 6. Ingresos del mes: dato financiero, solo para superadmin.
+    // Fuente única de verdad: client_payments (montos efectivamente registrados como pagados).
+    let revenueThisMonth: number | undefined;
+    if (isSuperadmin((req as any).user?.role)) {
+      const wsPayments = buildWorkspaceFilter(!!isConsolidated, workspaceId, accessibleIds, 'pay.workspace_id');
+      const monthStart = `${currentYear}-${String(currentMonth).padStart(2, '0')}-01`;
+      const [revenueResult]: any = await req.db!.query(`
+        SELECT COALESCE(SUM(pay.amount), 0) as total
+        FROM client_payments pay
+        WHERE pay.payment_date >= ? AND pay.payment_date < DATE_ADD(?, INTERVAL 1 MONTH)
+          AND ${wsPayments.clause}
+      `, [monthStart, monthStart, ...wsPayments.params]);
+      revenueThisMonth = parseFloat(revenueResult[0]?.total || 0);
+    }
 
     // 7. Tareas vencidas (pendientes de meses anteriores)
     const [overdueResult]: any = await req.db!.query(`
@@ -141,7 +137,7 @@ export async function getStats(req: Request, res: Response) {
       completedThisMonth,
       totalThisMonth,
       activeServices,
-      revenueThisMonth,
+      ...(revenueThisMonth !== undefined ? { revenueThisMonth } : {}),
       overdueTasks,
       tasksByService: tasksByServiceResult || [],
       period: {

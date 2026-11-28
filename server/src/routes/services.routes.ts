@@ -3,7 +3,7 @@ import { authenticateToken } from "../middleware/auth";
 import { requireRoles } from "../middleware/rbac";
 import { validate } from "../middleware/validate";
 import { z } from "zod";
-import { upload, resolveUploadPath } from "../config/upload";
+import { upload, resolveRequestedUploadFile } from "../config/upload";
 import { decrypt } from "../utils/encryption";
 import { listServices, createService } from "../controllers/service.controller";
 import { resolveWorkspace, loadWorkspaceId } from "../middleware/resolveWorkspace";
@@ -33,6 +33,9 @@ router.get("/checklist/pending", requireRoles("admin","employee"), async (req, r
     } else if (isConsolidated && accessibleIds.length > 0) {
       workspaceFilter = `AND cp.workspace_id IN (${accessibleIds.map(() => '?').join(',')})`;
       params.push(...accessibleIds);
+    } else {
+      // Alcance vacío: no devolver datos de ningún workspace
+      workspaceFilter = 'AND 1=0';
     }
 
     // Filtrar tareas SOLO de clientes asignados al usuario logueado Y del workspace
@@ -658,8 +661,11 @@ router.get("/files/:filename", requireRoles("admin","employee"), async (req, res
     const { filename } = req.params;
     const { download } = req.query;
 
-    // Usar path absoluto desde config
-    const filePath = resolveUploadPath(filename);
+    // Sanitizar: solo nombre base dentro del directorio de uploads (evita path traversal)
+    const filePath = resolveRequestedUploadFile(filename);
+    if (!filePath) {
+      return res.status(400).send('Nombre de archivo inválido');
+    }
 
     console.log('[FILE-SERVE] Intentando servir archivo:', filename);
     console.log('[FILE-SERVE] Path completo:', filePath);

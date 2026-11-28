@@ -24,7 +24,8 @@ email: z.string().email(),
 password: z.string().min(8),
 full_name: z.string().min(2),
 nit: z.string().min(4),
-role: z.enum(["client","admin","employee"]).default("client"),
+// Registro público: solo se permite crear clientes (los roles elevados se crean desde user-management)
+role: z.enum(["client"]).default("client"),
 birth_date: z.string().optional(),
 phone_number: z.string().optional()
 })});

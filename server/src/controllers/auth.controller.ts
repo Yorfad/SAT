@@ -6,6 +6,22 @@ import { env } from "../config/env";
 import { WorkspaceService } from "../services/workspace.service";
 import { ClientService } from "../services/client.service";
 import { PermissionService } from "../services/permission.service";
+import { isAdminRole } from "../middleware/rbac";
+
+/**
+ * Build the session permission keys.
+ * admin/superadmin -> ['*']; other roles -> granted keys (column is `is_granted`).
+ */
+export function buildPermissionKeys(
+  role: string,
+  rows: Array<{ permission_key: string; is_granted?: any }>
+): string[] {
+  if (isAdminRole(role)) return ["*"];
+  const keys = rows
+    .filter((p) => p.is_granted === true || p.is_granted === 1 || p.is_granted === "1")
+    .map((p) => p.permission_key);
+  return Array.from(new Set(keys));
+}
 
 // Función para generar contraseña aleatoria segura
 function generateSecurePassword(length: number = 8): string {
@@ -25,7 +41,10 @@ function generateResetToken(): string {
 
 export async function register(req: Request, res: Response) {
   const db = req.db!;
-  const { email, password, full_name, nit, role = "client", birth_date = null, phone_number = null, workspace_id = null } = req.body;
+  const { email, password, full_name, nit, birth_date = null, phone_number = null } = req.body;
+  // Public endpoint: never trust role or workspace from the body (prevents privilege escalation)
+  const role = "client";
+  const workspace_id: number | undefined = undefined;
   const hash = await bcrypt.hash(password, 10);
   try {
     // Crear usuario (solo datos esenciales: id, nit, nombre, email, rol, auditoría)
@@ -41,7 +60,7 @@ export async function register(req: Request, res: Response) {
       await db.query(
         `INSERT INTO clients_profiles (user_id, workspace_id, overall_rating, phone_number, birth_date)
          VALUES (?, ?, 5.00, ?, ?)`,
-        [userId, workspace_id, phone_number, birth_date]
+        [userId, workspace_id ?? null, phone_number, birth_date]
       );
 
       // Auto-asignar servicios por defecto
@@ -100,15 +119,12 @@ const userWorkspaces = await workspaceService.getUserWorkspaces(u.id);
 const permissionService = new PermissionService(db);
 let permissions: string[] = [];
 
-// Admin tiene todos los permisos implícitamente
-if (u.role === 'admin') {
-  permissions = ['*']; // Marcador especial que significa "todos los permisos"
+// admin y superadmin tienen todos los permisos implícitamente ('*')
+if (isAdminRole(u.role)) {
+  permissions = buildPermissionKeys(u.role, []);
 } else {
-  // Para otros roles, obtener permisos específicos
   const effectivePermissions = await permissionService.getUserEffectivePermissions(u.id);
-  permissions = effectivePermissions
-    .filter(p => p.granted)
-    .map(p => p.permission_key);
+  permissions = buildPermissionKeys(u.role, effectivePermissions);
 }
 
 const token = jwt.sign(
@@ -186,6 +202,10 @@ export async function clientLogin(req: Request, res: Response) {
   // Obtener workspace del cliente
   const workspaceService = new WorkspaceService(db);
   const primaryWorkspace = await workspaceService.getPrimaryWorkspace(u.id);
+  const clientPermissions = buildPermissionKeys(
+    u.role,
+    await new PermissionService(db).getUserEffectivePermissions(u.id)
+  );
 
   const token = jwt.sign(
     {
@@ -215,6 +235,7 @@ export async function clientLogin(req: Request, res: Response) {
       overall_rating: u.overall_rating,
       workspace: primaryWorkspace
     },
+    permissions: clientPermissions,
     tenant: req.tenantSlug,
     // Indicadores de contraseña
     mustChangePassword: mustChangePassword,
