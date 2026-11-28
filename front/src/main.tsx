@@ -25,7 +25,6 @@ import WorkspacesPage from './pages/admin/WorkspacesPage';
 import RegistrationLinksPage from './pages/admin/RegistrationLinksPage';
 import ClientFieldsPage from './pages/admin/ClientFieldsPage';
 import UsersPage from './pages/admin/UsersPage';
-import RolesPage from './pages/admin/RolesPage';
 import ConsolidatedFinancePage from './pages/admin/ConsolidatedFinancePage';
 import { ROUTE_ROLES, homePathFor } from './config/navigation';
 
@@ -165,14 +164,6 @@ const router = createBrowserRouter([
         element: (
           <Protected roles={ROUTE_ROLES['/admin/users']}>
             <UsersPage />
-          </Protected>
-        ),
-      },
-      {
-        path: 'admin/roles',
-        element: (
-          <Protected roles={ROUTE_ROLES['/admin/roles']}>
-            <RolesPage />
           </Protected>
         ),
       },

@@ -108,7 +108,9 @@ const statusColors = {
 // ============ COMPONENT ============
 export default function ClientsPage() {
   const queryClient = useQueryClient();
-  const { hasPermission } = useAuth();
+  const { user } = useAuth();
+  // Registrar infracciones es solo de admin/superadmin (POST /api/infractions)
+  const canCreateInfraction = user?.role === 'admin' || user?.role === 'superadmin';
   const { currentWorkspace } = useWorkspace();
 
   // Tab activo
@@ -834,7 +836,7 @@ export default function ClientsPage() {
                         >
                           🔑
                         </button>
-                        {hasPermission('infractions:create') && (
+                        {canCreateInfraction && (
                           <button
                             onClick={() => {
                               setInfractionClient(client);
@@ -847,7 +849,7 @@ export default function ClientsPage() {
                             ⚠️
                           </button>
                         )}
-                        {(client.active_infractions_count > 0) && hasPermission('infractions:list') && (
+                        {(client.active_infractions_count > 0) && (
                           <button
                             onClick={() => {
                               setHistoryClient(client);

@@ -46,7 +46,7 @@ describe('AppLayout: navbar por rol', () => {
     const nav = renderAs('admin')
     expect(within(nav).getByText('Administración')).toBeInTheDocument()
     expect(within(nav).queryByText('Finanzas')).not.toBeInTheDocument()
-    for (const l of ['Workspaces', 'Usuarios', 'Roles y Permisos', 'Enlaces de registro', 'Cobros']) {
+    for (const l of ['Workspaces', 'Usuarios', 'Enlaces de registro', 'Cobros']) {
       expect(within(nav).getByRole('link', { name: l })).toBeInTheDocument()
     }
     for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas']) {
@@ -58,7 +58,7 @@ describe('AppLayout: navbar por rol', () => {
   it('employee solo ve la sección Usuario', () => {
     const nav = renderAs('employee')
     expect(within(nav).queryByText('Administración')).not.toBeInTheDocument()
-    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Usuarios', 'Roles y Permisos']) {
+    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Usuarios']) {
       expect(within(nav).queryByRole('link', { name: l })).not.toBeInTheDocument()
     }
     for (const l of ['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros']) {
@@ -70,10 +70,10 @@ describe('AppLayout: navbar por rol', () => {
   it('lista exacta de enlaces por rol (sin páginas eliminadas)', () => {
     const expected: Record<AppRole, string[]> = {
       superadmin: ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Gestión Clientes', 'Servicios',
-        'Enlaces de registro', 'Campos de Cliente', 'Workspaces', 'Usuarios', 'Roles y Permisos',
+        'Enlaces de registro', 'Campos de Cliente', 'Workspaces', 'Usuarios',
         'Mis Clientes', 'Tareas Pendientes', 'Historial Tareas'],
       admin: ['Gestión Clientes', 'Servicios', 'Enlaces de registro', 'Campos de Cliente', 'Workspaces', 'Usuarios',
-        'Roles y Permisos', 'Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'],
+        'Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'],
       employee: ['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'],
       client: ['Mi Panel'],
     }

@@ -50,7 +50,6 @@ export const ROUTE_ROLES = {
   '/admin/client-fields': ADMIN,
   '/admin/workspaces': ADMIN,
   '/admin/users': ADMIN,
-  '/admin/roles': ADMIN,
   // Cliente
   '/client/dashboard': CLIENT,
 } satisfies Record<string, AppRole[]>;
@@ -59,7 +58,7 @@ export type RoutePath = keyof typeof ROUTE_ROLES;
 
 export type IconName =
   | 'dashboard' | 'money' | 'globe' | 'users' | 'tasks' | 'history' | 'clients'
-  | 'services' | 'link' | 'fields' | 'workspaces' | 'shield' | 'home';
+  | 'services' | 'link' | 'fields' | 'workspaces' | 'home';
 
 export interface NavItem {
   to: RoutePath;
@@ -104,7 +103,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { to: '/admin/client-fields', label: 'Campos de Cliente', icon: 'fields', roles: ADMIN },
           { to: '/admin/workspaces', label: 'Workspaces', icon: 'workspaces', roles: ADMIN },
           { to: '/admin/users', label: 'Usuarios', icon: 'users', roles: ADMIN },
-          { to: '/admin/roles', label: 'Roles y Permisos', icon: 'shield', roles: ADMIN },
         ],
       },
     ],

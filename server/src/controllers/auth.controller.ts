@@ -5,23 +5,6 @@ import jwt, { Secret, SignOptions } from "jsonwebtoken";
 import { env } from "../config/env";
 import { sha256Hex } from "../utils/encryption";
 import { WorkspaceService } from "../services/workspace.service";
-import { PermissionService } from "../services/permission.service";
-import { isAdminRole } from "../middleware/rbac";
-
-/**
- * Build the session permission keys.
- * admin/superadmin -> ['*']; other roles -> granted keys (column is `is_granted`).
- */
-export function buildPermissionKeys(
-  role: string,
-  rows: Array<{ permission_key: string; is_granted?: any }>
-): string[] {
-  if (isAdminRole(role)) return ["*"];
-  const keys = rows
-    .filter((p) => p.is_granted === true || p.is_granted === 1 || p.is_granted === "1")
-    .map((p) => p.permission_key);
-  return Array.from(new Set(keys));
-}
 
 // Función para generar token de reset (se guarda solo su SHA-256)
 function generateResetToken(): string {
@@ -74,18 +57,6 @@ const workspaceService = new WorkspaceService(db);
 const primaryWorkspace = await workspaceService.getPrimaryWorkspace(u.id);
 const userWorkspaces = await workspaceService.getUserWorkspaces(u.id, u.role);
 
-// Obtener permisos efectivos del usuario
-const permissionService = new PermissionService(db);
-let permissions: string[] = [];
-
-// admin y superadmin tienen todos los permisos implícitamente ('*')
-if (isAdminRole(u.role)) {
-  permissions = buildPermissionKeys(u.role, []);
-} else {
-  const effectivePermissions = await permissionService.getUserEffectivePermissions(u.id);
-  permissions = buildPermissionKeys(u.role, effectivePermissions);
-}
-
 const token = jwt.sign(
   {
     sub: u.id,
@@ -108,7 +79,6 @@ res.json({
     default_workspace: primaryWorkspace,
     workspaces: userWorkspaces
   },
-  permissions, // Lista de permisos efectivos
   tenant: req.tenantSlug
 });
 }
@@ -167,10 +137,6 @@ export async function clientLogin(req: Request, res: Response) {
   // Obtener workspace del cliente
   const workspaceService = new WorkspaceService(db);
   const primaryWorkspace = await workspaceService.getPrimaryWorkspace(u.id);
-  const clientPermissions = buildPermissionKeys(
-    u.role,
-    await new PermissionService(db).getUserEffectivePermissions(u.id)
-  );
 
   const token = jwt.sign(
     {
@@ -200,7 +166,6 @@ export async function clientLogin(req: Request, res: Response) {
       overall_rating: u.overall_rating,
       workspace: primaryWorkspace
     },
-    permissions: clientPermissions,
     tenant: req.tenantSlug,
     // Indicadores de contraseña
     mustChangePassword: mustChangePassword,

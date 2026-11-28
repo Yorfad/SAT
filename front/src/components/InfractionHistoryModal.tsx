@@ -24,7 +24,9 @@ interface InfractionHistoryModalProps {
 
 export function InfractionHistoryModal({ client, onClose }: InfractionHistoryModalProps) {
   const queryClient = useQueryClient();
-  const { hasPermission } = useAuth();
+  const { user } = useAuth();
+  // Resolver infracciones: admin, superadmin y employee (PATCH /api/infractions/:id/resolve)
+  const canResolve = !!user && user.role !== 'client';
 
   const { data: infractions = [], isLoading } = useQuery({
     queryKey: ["client-infractions", client.id],
@@ -162,7 +164,7 @@ export function InfractionHistoryModal({ client, onClose }: InfractionHistoryMod
                     </div>
 
                     {/* Acciones */}
-                    {infraction.is_active && hasPermission("infractions:resolve") && (
+                    {infraction.is_active && canResolve && (
                       <button
                         onClick={() => handleResolve(infraction)}
                         disabled={resolveMutation.isPending}

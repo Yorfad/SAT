@@ -28,7 +28,7 @@ middleware/       auth (JWT + estado real del usuario), rbac (requireRoles), res
                   resolveWorkspace (X-Workspace / vista consolidada), validate (Zod), permissions
 controllers/      Lógica por módulo
 routes/           Routers Express por módulo
-services/         WorkspaceService, PermissionService, ClientService, email, cloudinary
+services/         WorkspaceService, ClientService, email, cloudinary
 jobs/             Scheduler: genera facturas y checklist mensual desde client_services
 migrations/       SQL numerado 001-034 (sin tabla de control; ver despliegue-railway.md)
 utils/            cifrado AES-256-GCM (contraseña SAT), SHA-256 y tokens aleatorios, paginación

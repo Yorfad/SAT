@@ -1,14 +1,16 @@
 # Roles y permisos
 
-Detalle técnico del RBAC granular (tablas `roles`, `permissions`, `user_roles`...):
-[`reusable-modules/02-ROLES-PERMISSIONS-SYSTEM.md`](reusable-modules/02-ROLES-PERMISSIONS-SYSTEM.md).
+El acceso depende **solo** de `users.role` (`superadmin`, `admin`, `employee`, `client`):
+`requireRoles` en el backend y `ROUTE_ROLES`/`NAV_SECTIONS` en el frontend.
+El módulo de roles y permisos granulares (RBAC: crear roles, asignar permisos) se **eliminó**
+el 2026-11-28 porque no tenía efecto práctico; sus tablas se borran en la migración `035`.
 
 ## Roles del sistema (`users.role`)
 
 | Rol | Alcance | Puede | No puede |
 |---|---|---|---|
 | `superadmin` | Todos los workspaces activos (sin depender de membresías). Un único usuario (`admin@acme.com`). | Todo lo de `admin`; **finanzas** (dashboard financiero, gestión financiera completa, finanzas consolidadas, gastos, ingresos externos, resúmenes, ingreso/ganancia de costos operativos). | Ser borrado, desactivado, degradado o cambiado de contraseña desde Usuarios. Nadie puede crear o asignar `superadmin`. |
-| `admin` | Workspaces donde es miembro (`user_workspaces`). | Clientes, servicios, campos de cliente, workspaces, usuarios, roles, **enlaces de registro** (solo de sus workspaces), aprobar/activar clientes, operación diaria. | Finanzas (403). Ver ingreso/ganancia de costos operativos. |
+| `admin` | Workspaces donde es miembro (`user_workspaces`). | Clientes, servicios, campos de cliente, workspaces, usuarios, **enlaces de registro** (solo de sus workspaces), aprobar/activar clientes, operación diaria. | Finanzas (403). Ver ingreso/ganancia de costos operativos. |
 | `employee` | Workspaces donde es miembro. | Mis Clientes, Tareas, Historial, Cobros (registro operativo de pagos), costos operativos (sin ingreso/ganancia). | Administración, finanzas, enlaces de registro. |
 | `client` | Su propia cuenta. | Su panel, sus tareas y facturas. | Todo lo demás. |
 
@@ -35,14 +37,13 @@ Una cuenta registrada por enlace es `client` con `is_active = 0` (pendiente) has
 | | Campos de Cliente | `/admin/client-fields` | admin, superadmin |
 | | Workspaces | `/admin/workspaces` | admin, superadmin |
 | | Usuarios | `/admin/users` | admin, superadmin |
-| | Roles y Permisos | `/admin/roles` | admin, superadmin |
 | Usuario | Mis Clientes | `/admin/my-clients` | admin, employee, superadmin |
 | | Tareas Pendientes | `/admin/tasks` | admin, employee, superadmin |
 | | Historial Tareas | `/admin/historial` | admin, employee, superadmin |
 | | Cobros | `/admin/financial` | admin, employee (oculto al superadmin) |
 | Cliente | Mi Panel | `/client/dashboard` | client |
 
-Eliminadas: Bundles (`/admin/bundles`), Invitaciones (`/admin/invitations`), Brigada (`/admin/brigade`).
+Eliminadas: Bundles (`/admin/bundles`), Invitaciones (`/admin/invitations`), Brigada (`/admin/brigade`), Roles y Permisos (`/admin/roles`).
 
 ## Usuarios (`/admin/users`)
 

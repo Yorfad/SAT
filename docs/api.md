@@ -37,7 +37,6 @@ Base: `/api`. Autenticación: `Authorization: Bearer <JWT>` (login). Workspace: 
 | `/api/observations`, `/api/priorities`, `/api/pool`, `/api/infractions`, `/api/bulk-assignment`, `/api/client-fields` | A/E según ruta | Operación diaria. |
 | `/api/stats` | A/E | Estadísticas (`revenueThisMonth` solo SA). |
 | `/api/user-management` | A | Usuarios (lista incluye superadmin; protegido contra cambios). |
-| `/api/roles-permissions` | A (según ruta) | RBAC granular. |
 | `/api/workspaces` | autenticado (`/my`, `/switch`), A (`GET /`, `POST /`, `/:id/available-users`) | `GET /my`: superadmin recibe todos los activos. |
 | `/api/admin/dashboard/*`, `/api/finance/consolidated`, `/api/expenses`, `/api/expense-categories`, `/api/external-incomes` | SA | Finanzas. |
 

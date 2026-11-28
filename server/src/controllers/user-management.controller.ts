@@ -2,29 +2,6 @@ import { RequestHandler } from 'express';
 import bcrypt from 'bcryptjs';
 import { isSuperadmin } from '../middleware/rbac';
 
-/**
- * users.role is the authority for route guards (requireRoles).
- * user_roles is the source for requirePermission. Keep the system role row in sync.
- * superadmin maps to the 'admin' system role row (there is no 'superadmin' row in roles).
- */
-export async function syncSystemRole(db: any, userId: number, role: string, grantedBy: number | null): Promise<void> {
-  const roleKey = role === 'superadmin' ? 'admin' : role;
-  if (!['admin', 'employee', 'client'].includes(roleKey)) return;
-  // Deactivate the other system roles of this user
-  await db.query(
-    `UPDATE user_roles ur JOIN roles r ON r.id = ur.role_id
-        SET ur.is_active = FALSE
-      WHERE ur.user_id = ? AND r.role_key IN ('admin', 'employee', 'client') AND r.role_key <> ?`,
-    [userId, roleKey]
-  );
-  await db.query(
-    `INSERT INTO user_roles (user_id, role_id, granted_by, is_active)
-     SELECT ?, r.id, ?, TRUE FROM roles r WHERE r.role_key = ?
-     ON DUPLICATE KEY UPDATE is_active = TRUE`,
-    [userId, grantedBy, roleKey]
-  );
-}
-
 const SUPERADMIN_PROTECTED = 'El superadministrador del sistema no puede modificarse desde aquí';
 
 /**
@@ -112,16 +89,8 @@ export const getUserDetails: RequestHandler = async (req: any, res) => {
       [id]
     );
 
-    // Obtener roles del usuario
-    const [roles]: any = await req.db.query(
-      `SELECT r.id, r.role_key, r.role_name
-       FROM roles r
-       JOIN user_roles ur ON ur.role_id = r.id
-       WHERE ur.user_id = ? AND ur.is_active = TRUE`,
-      [id]
-    );
 
-    res.json({ ...user, workspaces, roles });
+    res.json({ ...user, workspaces });
   } catch (error) {
     console.error('Error getting user:', error);
     res.status(500).json({ message: 'Error al obtener usuario' });
@@ -171,8 +140,6 @@ export const createUser: RequestHandler = async (req: any, res) => {
 
     const userId = result.insertId;
 
-    // Sincronizar rol del sistema en user_roles (fuente de requirePermission)
-    await syncSystemRole(req.db, userId, role, req.user.sub);
 
     // Asignar a workspaces
     const workspaceIds = workspaces.length > 0 ? workspaces : [currentWorkspaceId];
@@ -271,10 +238,6 @@ export const updateUser: RequestHandler = async (req: any, res) => {
         `UPDATE users SET ${updates.join(', ')} WHERE id = ?`,
         params
       );
-    }
-
-    if (role && ['admin', 'employee'].includes(role) && role !== existing[0].role) {
-      await syncSystemRole(req.db, Number(id), role, req.user.sub);
     }
 
     res.json({ message: 'Usuario actualizado' });
@@ -417,7 +380,6 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
 
     // Eliminar relaciones primero
     await req.db.query('DELETE FROM user_workspaces WHERE user_id = ?', [id]);
-    await req.db.query('DELETE FROM user_roles WHERE user_id = ?', [id]);
 
     // Eliminar usuario
     await req.db.query('DELETE FROM users WHERE id = ?', [id]);
@@ -426,56 +388,6 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
   } catch (error) {
     console.error('Error deleting user:', error);
     res.status(500).json({ message: 'Error al eliminar usuario' });
-  }
-};
-
-/**
- * Asignar/quitar roles a un usuario
- * PUT /api/user-management/users/:id/roles
- */
-export const updateUserRoles: RequestHandler = async (req: any, res) => {
-  try {
-    const { id } = req.params;
-    const { role_ids } = req.body;
-
-    if (!Array.isArray(role_ids)) {
-      return res.status(400).json({ message: 'role_ids debe ser un array' });
-    }
-
-    // Verificar que el usuario existe
-    const [existing]: any = await req.db.query(
-      'SELECT id, role FROM users WHERE id = ?',
-      [id]
-    );
-
-    if (!existing.length) {
-      return res.status(404).json({ message: 'Usuario no encontrado' });
-    }
-
-    if (isSuperadmin(existing[0].role)) {
-      return res.status(403).json({ message: SUPERADMIN_PROTECTED });
-    }
-
-    // Desactivar roles actuales
-    await req.db.query(
-      'UPDATE user_roles SET is_active = FALSE WHERE user_id = ?',
-      [id]
-    );
-
-    // Asignar nuevos roles
-    for (const roleId of role_ids) {
-      await req.db.query(
-        `INSERT INTO user_roles (user_id, role_id, granted_by, is_active)
-         VALUES (?, ?, ?, TRUE)
-         ON DUPLICATE KEY UPDATE is_active = TRUE, granted_by = ?`,
-        [id, roleId, req.user.sub, req.user.sub]
-      );
-    }
-
-    res.json({ message: 'Roles actualizados' });
-  } catch (error) {
-    console.error('Error updating roles:', error);
-    res.status(500).json({ message: 'Error al actualizar roles' });
   }
 };
 
@@ -521,26 +433,6 @@ export const updateUserWorkspaces: RequestHandler = async (req: any, res) => {
   } catch (error) {
     console.error('Error updating workspaces:', error);
     res.status(500).json({ message: 'Error al actualizar workspaces' });
-  }
-};
-
-/**
- * Obtener roles disponibles
- * GET /api/user-management/roles
- */
-export const listRoles: RequestHandler = async (req: any, res) => {
-  try {
-    const [roles]: any = await req.db.query(
-      `SELECT id, role_key, role_name, description
-       FROM roles
-       WHERE is_active = TRUE
-       ORDER BY role_name`
-    );
-
-    res.json(roles);
-  } catch (error) {
-    console.error('Error listing roles:', error);
-    res.status(500).json({ message: 'Error al listar roles' });
   }
 };
 

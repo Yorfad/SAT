@@ -6,12 +6,10 @@ import api from '../lib/api'
 type AuthCtx = {
   user: User | null
   token: string | null
-  permissions: string[]
   initialized: boolean
   login: (email: string, password: string) => Promise<void>
-  setAuth: (token: string, user: User, permissions?: string[]) => void
+  setAuth: (token: string, user: User) => void
   logout: () => void
-  hasPermission: (permissionKey: string) => boolean
 }
 
 const AuthContext = createContext<AuthCtx | undefined>(undefined)
@@ -19,17 +17,15 @@ const AuthContext = createContext<AuthCtx | undefined>(undefined)
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [token, setToken] = useState<string | null>(null)
-  const [permissions, setPermissions] = useState<string[]>([])
   const [initialized, setInitialized] = useState(false)
 
   useEffect(() => {
+    localStorage.removeItem('permissions') // clave heredada del módulo de roles eliminado
     const t = localStorage.getItem('token')
     const u = localStorage.getItem('user')
-    const p = localStorage.getItem('permissions')
     if (t && u) {
       setToken(t)
       setUser(JSON.parse(u))
-      if (p) setPermissions(JSON.parse(p))
     }
     setInitialized(true)
   }, [])
@@ -39,59 +35,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setToken(resp.data.token);
     setUser(resp.data.user);
-    const userPermissions = resp.data.permissions || [];
-    setPermissions(userPermissions);
 
     localStorage.setItem("token", resp.data.token);
     localStorage.setItem("user", JSON.stringify(resp.data.user));
-    localStorage.setItem("permissions", JSON.stringify(userPermissions));
   };
 
   // Para login directo (ClientLoginPage, etc.) sin llamar API desde aquí
-  const setAuth = (newToken: string, newUser: User, newPermissions?: string[]) => {
+  const setAuth = (newToken: string, newUser: User) => {
     setToken(newToken);
     setUser(newUser);
-    const perms = newPermissions || [];
-    setPermissions(perms);
 
     localStorage.setItem("token", newToken);
     localStorage.setItem("user", JSON.stringify(newUser));
-    localStorage.setItem("permissions", JSON.stringify(perms));
   };
 
   const logout = useCallback(() => {
     setToken(null);
     setUser(null);
-    setPermissions([]);
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     localStorage.removeItem('permissions');
   }, []);
 
-  /**
-   * Verifica si el usuario tiene un permiso específico
-   * @param permissionKey Clave del permiso (ej: "infractions:create")
-   * @returns true si tiene el permiso
-   */
-  const hasPermission = useCallback((permissionKey: string): boolean => {
-    // admin y superadmin tienen todos los permisos
-    if (user?.role === 'admin' || user?.role === 'superadmin') {
-      return true;
-    }
-    // Verificar si tiene el permiso específico o el comodín
-    return permissions.includes('*') || permissions.includes(permissionKey);
-  }, [user?.role, permissions]);
-
   return (
     <AuthContext.Provider value={{
       user,
       token,
-      permissions,
       initialized,
       login,
       setAuth,
-      logout,
-      hasPermission
+      logout
     }}>
       {children}
     </AuthContext.Provider>

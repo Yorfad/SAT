@@ -55,10 +55,10 @@ Las tablas nuevas usan `utf8mb4_general_ci` (igual que `users`) y se unen por co
 `task_activity_progress`, `task_client_form_responses`, `task_uploaded_files`, `service_requests`,
 `service_subscription_requests`, `client_profile_fields/columns`, `client_custom_values`.
 
-## RBAC
+## RBAC (eliminado)
 
-`roles`, `user_roles`, `system_pages`, `system_actions`, `permissions`, `role_permissions`, `user_permissions`.
-Las páginas `bundles` e `invitations` y sus permisos se borran en 031/032.
+Las tablas `roles`, `user_roles`, `system_pages`, `system_actions`, `permissions`, `role_permissions`,
+`user_permissions` y `access_audit_log` se borran en la migración `035`. El acceso depende solo de `users.role`.
 
 ## Tablas eliminadas
 
@@ -67,6 +67,7 @@ Las páginas `bundles` e `invitations` y sus permisos se borran en 031/032.
 | `service_bundles`, `bundle_services`, `client_bundles` | 031 |
 | `invitation_codes`, `invitation_code_uses`, `users.registered_via_invitation_id` (+ FK `fk_user_invitation`), `users.registration_ip` | 032 |
 | `workspaces.registration_code`, `workspaces.auto_approve_registration` | 032 |
+| `roles`, `user_roles`, `system_pages`, `system_actions`, `permissions`, `role_permissions`, `user_permissions`, `access_audit_log` | 035 |
 
 ## Migraciones recientes
 
@@ -79,3 +80,4 @@ Las páginas `bundles` e `invitations` y sus permisos se borran en 031/032.
 | 032 | `032_remove_invitation_codes.sql` | Borra invitaciones, columnas de registro en `users`/`workspaces`, permisos/página `invitations`. | Sí (information_schema + PREPARE) |
 | 033 | `033_client_registration_links.sql` | Crea `client_registration_links`. | Sí |
 | 034 | `034_unique_users_nit.sql` | Índice UNIQUE en `users.nit` **solo si no hay duplicados** (si los hay, no hace nada). | Sí |
+| 035 | `035_remove_roles_permissions.sql` | Borra las tablas del RBAC granular y `access_audit_log`. | Sí (`DROP TABLE IF EXISTS`) |

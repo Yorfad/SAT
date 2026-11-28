@@ -242,7 +242,6 @@ describe("superadmin protegido en user-management", () => {
     expect((await request(app).patch("/api/user-management/users/1/status").set("Authorization", a).send({ is_active: false })).status).toBe(403);
     expect((await request(app).put("/api/user-management/users/1").set("Authorization", a).send({ role: "employee" })).status).toBe(403);
     expect((await request(app).patch("/api/user-management/users/1/password").set("Authorization", a).send({ password: "nueva123" })).status).toBe(403);
-    expect((await request(app).put("/api/user-management/users/1/roles").set("Authorization", a).send({ role_ids: [] })).status).toBe(403);
     expect(fakeDb.sqlMatching(/^\s*(DELETE FROM users|UPDATE users)/)).toHaveLength(0);
   });
 
@@ -256,13 +255,22 @@ describe("superadmin protegido en user-management", () => {
     expect(upd.status).toBe(403);
   });
 
-  it("crear usuario sincroniza user_roles", async () => {
+  it("crear usuario ya no escribe en tablas de roles granulares", async () => {
     fakeDb.on(/SELECT id FROM users WHERE email = \?/, [[], []]);
     const res = await request(app).post("/api/user-management/users").set("Authorization", bearer("admin"))
       .send({ email: "e@test.local", password: "secret123", full_name: "Empleado", role: "employee" });
     expect(res.status).toBe(201);
-    const ins = fakeDb.sqlMatching(/INSERT INTO user_roles/)[0];
-    expect(ins.params).toContain("employee");
+    expect(fakeDb.sqlMatching(/user_roles|role_permissions|user_permissions/)).toHaveLength(0);
+  });
+
+  it("el módulo de roles y permisos ya no existe (404)", async () => {
+    const a = bearer("admin");
+    for (const path of ["/api/roles-permissions/roles", "/api/user-management/roles"]) {
+      const r = await request(app).get(path).set("Authorization", a);
+      expect(r.status).toBe(404);
+    }
+    const r2 = await request(app).put("/api/user-management/users/5/roles").set("Authorization", a).send({ role_ids: [1] });
+    expect(r2.status).toBe(404);
   });
 });
 

@@ -25,7 +25,7 @@ implica multi-tenant.
 - **Tareas y seguimiento**: tareas pendientes e historial, checklist mensual, asignación
   masiva y observaciones por tarea/cliente.
 - **Cumplimiento**: registro de infracciones por cliente.
-- **Administración**: roles y permisos granulares (RBAC), workspaces, gestión de usuarios y
+- **Administración**: workspaces, gestión de usuarios (roles fijos: superadmin, admin, employee, client) y
   **enlaces de registro** de un solo uso para que un cliente cree su cuenta (queda pendiente
   hasta que un admin la active).
 

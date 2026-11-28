@@ -43,9 +43,16 @@ describe('navegación ↔ guards de rutas', () => {
     expect(labels).not.toContain('Cobros')
   })
 
+  it('ya no existe Roles y Permisos en el menú ni en las rutas', () => {
+    for (const r of ['superadmin', 'admin', 'employee', 'client'] as const) {
+      expect(labelsFor(r)).not.toContain('Roles y Permisos')
+    }
+    expect(Object.keys(ROUTE_ROLES)).not.toContain('/admin/roles')
+  })
+
   it('admin ve Administración (sin Finanzas) y Usuario con Cobros', () => {
     const labels = labelsFor('admin')
-    for (const l of ['Gestión Clientes', 'Workspaces', 'Usuarios', 'Roles y Permisos', 'Enlaces de registro', 'Mis Clientes', 'Cobros']) {
+    for (const l of ['Gestión Clientes', 'Workspaces', 'Usuarios', 'Enlaces de registro', 'Mis Clientes', 'Cobros']) {
       expect(labels).toContain(l)
     }
     for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas']) {
@@ -73,7 +80,7 @@ describe('navegación ↔ guards de rutas', () => {
     expect(Object.keys(ROUTE_ROLES).sort()).toEqual([
       '/admin/client-fields', '/admin/clients', '/admin/clients/:id', '/admin/dashboard',
       '/admin/finance-consolidated', '/admin/financial', '/admin/historial', '/admin/my-clients',
-      '/admin/registration-links', '/admin/roles', '/admin/services', '/admin/tasks', '/admin/tasks/:taskId',
+      '/admin/registration-links', '/admin/services', '/admin/tasks', '/admin/tasks/:taskId',
       '/admin/users', '/admin/workspaces', '/client/dashboard',
     ])
     const targets = new Set(NAV_SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items.map((i) => i.to as string))))

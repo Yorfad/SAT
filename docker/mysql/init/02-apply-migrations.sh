@@ -577,6 +577,23 @@ db="$MYSQL_DATABASE"
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
     " "Migración 033 - Enlaces de registro de clientes"
 
+    # ============================================
+    # MIGRACIÓN 035: Eliminar roles y permisos granulares
+    # (el acceso depende solo de users.role)
+    # ============================================
+    apply_migration "$db" "
+        SET FOREIGN_KEY_CHECKS = 0;
+        DROP TABLE IF EXISTS user_permissions;
+        DROP TABLE IF EXISTS role_permissions;
+        DROP TABLE IF EXISTS user_roles;
+        DROP TABLE IF EXISTS permissions;
+        DROP TABLE IF EXISTS roles;
+        DROP TABLE IF EXISTS system_actions;
+        DROP TABLE IF EXISTS system_pages;
+        DROP TABLE IF EXISTS access_audit_log;
+        SET FOREIGN_KEY_CHECKS = 1;
+    " "Migración 035 - Eliminar roles y permisos"
+
 echo ""
 echo "Base de datos $db migrada exitosamente!"
 echo "==========================================="

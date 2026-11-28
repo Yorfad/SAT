@@ -1,5 +1,23 @@
 # Resumen de Cambios Implementados
 
+## Roles y Permisos eliminados; limpieza de datos de prueba en producción (2026-11-28)
+
+### Roles y permisos granulares
+- Eliminado el módulo RBAC: página `/admin/roles`, `/api/roles-permissions`, `GET /api/user-management/roles`,
+  `PUT /api/user-management/users/:id/roles`, `middleware/permissions.ts` (`requirePermission`), `PermissionService`,
+  modelos de rol/permiso y el campo `permissions` del login. Crear un rol no tenía efecto práctico.
+- El acceso queda definido solo por `users.role` (`requireRoles` / `ROUTE_ROLES`). En el front, `hasPermission`
+  se sustituyó por comprobaciones de rol (registrar infracciones: admin/superadmin; resolver: personal).
+- Migración `035_remove_roles_permissions.sql`: borra `roles`, `user_roles`, `system_pages`, `system_actions`,
+  `permissions`, `role_permissions`, `user_permissions` y `access_audit_log`.
+
+### Limpieza de producción (con respaldo `backups/railway_antes_limpieza_20261128.sql`)
+- Queda solo el workspace **PROVIAL** (por defecto) con sus 301 clientes y el superadmin.
+- Borrados: workspaces General y Test Workspace, pagos, gastos, ingresos externos, facturas mensuales y checklist de
+  prueba, infracciones, pool de tareas, el servicio "Servicio Prueba Auto" y sus asignaciones, categorías de gasto de
+  prueba y campos de perfil de los workspaces borrados. Saldos a favor y contadores de infracciones a 0.
+- Se conservan los 4 servicios del catálogo (Facturación, Verificador Integrado, Apertura y Pago de Libros).
+
 ## Bundles, invitaciones y Brigada eliminados; enlace de registro de clientes; Usuarios/Clientes visibles (2026-11-28)
 
 Documentación detallada: [`docs/README.md`](docs/README.md) (nueva carpeta de documentación del proyecto).

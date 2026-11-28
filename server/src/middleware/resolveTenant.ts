@@ -1,6 +1,5 @@
 import { Request, Response, NextFunction } from "express";
 import { getPool } from "../config/database";
-import { PermissionService } from "../services/permission.service";
 
 // Identificador interno fijo: el sistema es una instancia aislada (no multi-tenant).
 // Debe coincidir con el valor ya almacenado en filas existentes (p.ej. external_incomes.tenant).
@@ -12,7 +11,6 @@ declare global {
       db?: ReturnType<typeof getPool>;
       tenantSlug?: string;
       tenantSettings?: { branding: any; features: string[] };
-      permissionService?: PermissionService;
     }
   }
 }
@@ -25,6 +23,5 @@ declare global {
 export function resolveTenant(req: Request, res: Response, next: NextFunction) {
   req.db = getPool();
   req.tenantSlug = INSTANCE_SLUG;
-  req.permissionService = new PermissionService(req.db);
   next();
 }

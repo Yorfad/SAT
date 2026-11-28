@@ -39,17 +39,7 @@ router.patch('/users/:id/status', controller.toggleUserStatus);
 // Eliminar usuario
 router.delete('/users/:id', controller.deleteUser);
 
-// Actualizar roles de un usuario
-router.put('/users/:id/roles', controller.updateUserRoles);
-
 // Actualizar workspaces de un usuario
 router.put('/users/:id/workspaces', controller.updateUserWorkspaces);
-
-// ========================================
-// ROLES
-// ========================================
-
-// Listar roles disponibles
-router.get('/roles', controller.listRoles);
 
 export default router;

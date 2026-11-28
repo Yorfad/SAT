@@ -26,7 +26,7 @@ Permite a administradores crear, modificar y eliminar campos personalizados en t
 ---
 
 ### 2. Sistema de Roles y Permisos (RBAC)
-**Archivo:** `02-ROLES-PERMISSIONS-SYSTEM.md`
+**Archivo:** `02-ROLES-PERMISSIONS-SYSTEM.md` (módulo genérico de referencia; **SAT ya no lo usa** desde la migración 035)
 
 Control de acceso basado en roles con permisos granulares (página × acción).
 
