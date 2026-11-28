@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import { encrypt } from "../utils/encryption";
 import { WorkspaceService } from "../services/workspace.service";
-import { buildWorkspaceFilter } from "../middleware/resolveWorkspace";
+import { buildWorkspaceFilter, clientInRequestScope } from "../middleware/resolveWorkspace";
 
 // Función para generar contraseña aleatoria segura
 function generateSecurePassword(length: number = 8): string {
@@ -130,15 +130,36 @@ res.json(rows);
 export async function addClientService(req: Request, res: Response) {
 const { id } = req.params;
 const { service_id, custom_price = null, start_date } = req.body;
+// Alcance: el cliente debe pertenecer al workspace/alcance del request
+if (!(await clientInRequestScope(req, id))) {
+  return res.status(404).json({ message: "Cliente no encontrado" });
+}
+const [[profile]]: any = await req.db!.query(
+  `SELECT cp.workspace_id FROM users u LEFT JOIN clients_profiles cp ON cp.user_id = u.id WHERE u.id = ? AND u.role = 'client' LIMIT 1`,
+  [id]
+);
+if (!profile) return res.status(404).json({ message: "Cliente no encontrado" });
+// Cada servicio se asigna por separado: no se permite duplicar una asignación activa
+const [dup]: any = await req.db!.query(
+  `SELECT id FROM client_services WHERE client_user_id = ? AND service_id = ? AND status = 'active' LIMIT 1`,
+  [id, service_id]
+);
+if (dup && dup.length > 0) {
+  return res.status(409).json({ message: "El cliente ya tiene este servicio activo" });
+}
 const [r] = await req.db!.query(
-`INSERT INTO client_services (client_user_id, service_id, custom_price, start_date) VALUES (?,?,?,?)`,
-[id, service_id, custom_price, start_date]
+`INSERT INTO client_services (client_user_id, service_id, custom_price, start_date, workspace_id) VALUES (?,?,?,?,?)`,
+[id, service_id, custom_price, start_date, profile.workspace_id ?? null]
 );
 res.status(201).json({ id: (r as any).insertId });
 }
 
 export async function cancelClientServiceById(req: Request, res: Response) {
 const { csId } = req.params;
+const [[cs]]: any = await req.db!.query(`SELECT id, client_user_id FROM client_services WHERE id = ? LIMIT 1`, [csId]);
+if (!cs || !(await clientInRequestScope(req, cs.client_user_id))) {
+  return res.status(404).json({ message: "Servicio del cliente no encontrado" });
+}
 await req.db!.query(`UPDATE client_services SET status='cancelled' WHERE id=?`, [csId]);
 res.json({ ok: true });
 }
@@ -214,6 +235,11 @@ export async function deactivateClient(req: Request, res: Response) {
       return res.status(400).json({ message: 'El motivo de desactivación es requerido' });
     }
 
+    // Alcance: solo clientes del workspace/alcance del request
+    if (!(await clientInRequestScope(req, id))) {
+      return res.status(404).json({ message: 'Cliente no encontrado' });
+    }
+
     // Verificar que el cliente existe
     const [[client]]: any = await req.db!.query(
       'SELECT id, full_name FROM users WHERE id = ? AND role = "client"',
@@ -255,6 +281,11 @@ export async function activateClient(req: Request, res: Response) {
   try {
     const { id } = req.params;
     const userId = (req as any).user.sub;
+
+    // Alcance: solo clientes del workspace/alcance del request
+    if (!(await clientInRequestScope(req, id))) {
+      return res.status(404).json({ message: 'Cliente no encontrado' });
+    }
 
     // Verificar que el cliente existe
     const [[client]]: any = await req.db!.query(

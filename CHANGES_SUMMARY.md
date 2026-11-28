@@ -1,5 +1,68 @@
 # Resumen de Cambios Implementados
 
+## Bundles, invitaciones y Brigada eliminados; enlace de registro de clientes; Usuarios/Clientes visibles (2026-11-28)
+
+Documentación detallada: [`docs/README.md`](docs/README.md) (nueva carpeta de documentación del proyecto).
+
+### Eliminado
+- **Bundles**: controlador, rutas (`/api/bundles`), modelo, página `/admin/bundles`, permisos/página `bundles`, tablas
+  `service_bundles`, `bundle_services`, `client_bundles` (migración `031`). Cada servicio se asigna a cada cliente por
+  separado (`client_services`). Proyecciones del dashboard: sin `breakdown.ingresos.bundles`; `costosOperacionalesBundles`
+  => `costosOperacionalesServicios`; en `clientBreakdown` `bundle_costs` => `service_op_costs` (sin `bundles_count`/`bundle_income`).
+- **Invitaciones y códigos de 4 dígitos**: `/api/invitations`, `POST /api/public/validate-code`, `POST /api/public/register-with-code`,
+  `POST /api/auth/client/register`, `POST /api/auth/register`, página `/admin/invitations`, `invitation_codes`,
+  `invitation_code_uses`, `users.registered_via_invitation_id`/`registration_ip`, `workspaces.registration_code`/`auto_approve_registration`,
+  permisos/página `invitations` (migración `032`). Todas responden 404.
+- **Brigada**: `/admin/brigade`, `BoardPage.tsx`, `useBrigade.ts`, `BrigadeRow`, `/api/board` (`board.routes.ts`, `board.controller.ts`).
+  Sus funciones existen en Mis Clientes, Tareas, Gestión Clientes y Cobros (tabla de equivalencias en `docs/arquitectura.md`).
+  Las tablas `monthly_service_checklist`, `invoice_artifacts` y `monthly_invoices` se conservan.
+
+### Nuevo: enlace de registro de un solo uso (`docs/registro-clientes.md`)
+- Tabla `client_registration_links` (migración `033`): solo `token_hash` (SHA-256); token de 32 bytes base64url (43 caracteres).
+- Admin: `POST/GET /api/registration-links`, `POST /api/registration-links/:id/revoke` (`requireRoles("admin")`; admin solo en sus
+  workspaces; máximo 30 pendientes por workspace). Página **Administración → Enlaces de registro** (`/admin/registration-links`):
+  la URL se muestra una vez con botón Copiar; listado con estado y Revocar.
+- Público: `POST /api/public/registration-links/lookup` y `/register`: esquemas Zod `.strict()` (`validateBody` reemplaza `req.body`),
+  cuerpo máximo 10 kb, rate limit 30 y 10 por 15 min por IP, `Cache-Control: no-store`, cualquier fallo de token => 404
+  "Enlace no válido o vencido", duplicados => 400 genérico, consumo atómico (`FOR UPDATE` + `UPDATE ... used_at IS NULL`).
+- La cuenta creada queda **siempre pendiente** (`is_active = 0`), sin servicios auto-asignados y sin login automático.
+- Front: `/registro#t=<token>` (lee y borra el fragmento; sin token no hace peticiones). `/client/register` redirige a `/client/login`;
+  el login de clientes ya no ofrece "Regístrate".
+- **Gestión Clientes**: estado "Pendiente de aprobación", aviso con contador, filtro "Ver solo pendientes" y botón ✅ para activar.
+
+### Usuarios y Clientes vacíos (causa y corrección)
+- Usuarios: `listUsers` excluía `superadmin` (único no-cliente en producción tras la 029). Ahora lo incluye; el front lo muestra como
+  "Superadministrador" en solo lectura.
+- Clientes: el superadmin entraba por defecto al workspace "General" (0 clientes; los 301 están en PROVIAL) y el selector anulaba la
+  vista consolidada. Ahora `GET /api/workspaces/my` le devuelve todos los workspaces activos, arranca en vista consolidada (se migra una
+  vez su preferencia guardada) y el selector ofrece "Todos los workspaces".
+- `superadmin` incluido en listas de staff: empleados para asignación (`bulk-assignment`, `client-management`), ranking del pool,
+  destinatarios del scheduler y reglas de "último administrador".
+
+### Seguridad y regresiones
+- `trust proxy = 1` (antes `true`: el rate limit se saltaba con `X-Forwarded-For`).
+- `authenticateToken` consulta `users.is_active` y `users.role` en cada petición (cuenta inactiva => 401; rol efectivo de la BD).
+- Costos operativos: `revenue_amount`/`profit_amount` solo para superadmin; `revenueAmount` opcional y prohibido (400) para admin/employee
+  (si se omite, se usa el precio del servicio del cliente).
+- `POST /api/clients/:id/services`: alcance de workspace, guarda `workspace_id`, rechaza duplicado activo (409);
+  `PATCH /client-services/:csId/deactivate`, `POST /:id/activate|deactivate` con alcance.
+- Checklist (`/api/invoices/:id/checklist/default`, `/api/invoices/checklist/:taskId`) con alcance de workspace.
+- `GET /api/workspaces/:id/available-users` solo admin.
+- Restablecimiento de contraseña: se guarda el SHA-256 del token, ya no se imprime en consola y la URL sale de `APP_PUBLIC_URL`/`CORS_ORIGIN`.
+- `InvoicesPage`: superadmin tratado como staff.
+
+### Migraciones (pendientes de aplicar en producción, en orden y con respaldo; ver `docs/despliegue-railway.md`)
+`031_remove_bundles.sql`, `032_remove_invitation_codes.sql`, `033_client_registration_links.sql` y, opcional, `034_unique_users_nit.sql`
+(índice UNIQUE en `users.nit` solo si no hay duplicados). Idempotentes y compatibles con MySQL 9 (information_schema + PREPARE).
+
+### Scripts y Docker
+- `server/scripts/apply-bundles-migration.js` eliminado; `reset-database.sql` y `docker/mysql/init/02/03` sin bundles;
+  Docker crea `client_registration_links`.
+
+### Pruebas
+- Nuevas: `server/tests/integration/registration-links.test.ts`, `front/src/test/ClientRegisterPage.test.tsx`; ampliadas
+  `role-matrix`, `regressions`, `navigation`, `AppLayout`, `Protected`. `fake-db` simula el usuario autenticado y registra transacciones.
+
 ## Roles, permisos, navbar, dashboards y Finanzas Consolidadas (2026-11-28)
 
 ### Dos niveles de administración

@@ -28,7 +28,7 @@ export async function syncSystemRole(db: any, userId: number, role: string, gran
 const SUPERADMIN_PROTECTED = 'El superadministrador del sistema no puede modificarse desde aquí';
 
 /**
- * Lista usuarios (admin y empleados)
+ * Lista usuarios del sistema: superadmin (solo lectura en el front), admin y empleados
  * GET /api/user-management/users
  */
 export const listUsers: RequestHandler = async (req: any, res) => {
@@ -46,13 +46,14 @@ export const listUsers: RequestHandler = async (req: any, res) => {
         u.is_active,
         u.created_at
       FROM users u
-      WHERE u.role IN ('admin', 'employee')
+      WHERE u.role IN ('superadmin', 'admin', 'employee')
     `;
     const params: any[] = [];
 
     // Filtro por workspace si no es vista consolidada
     if (!isConsolidated && workspaceId) {
-      query += ` AND EXISTS (SELECT 1 FROM user_workspaces uw WHERE uw.user_id = u.id AND uw.workspace_id = ?)`;
+      // superadmin tiene acceso a todos los workspaces: siempre se lista
+      query += ` AND (u.role = 'superadmin' OR EXISTS (SELECT 1 FROM user_workspaces uw WHERE uw.user_id = u.id AND uw.workspace_id = ?))`;
       params.push(workspaceId);
     }
 
@@ -229,7 +230,7 @@ export const updateUser: RequestHandler = async (req: any, res) => {
     // No permitir cambiar rol de admin a algo menor si es el único admin
     if (existing[0].role === 'admin' && role && role !== 'admin') {
       const [admins]: any = await req.db.query(
-        "SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND is_active = TRUE"
+        "SELECT COUNT(*) as count FROM users WHERE role IN ('admin', 'superadmin') AND is_active = TRUE"
       );
       if (admins[0].count <= 1) {
         return res.status(400).json({ message: 'No puedes quitar el rol de admin al único administrador' });
@@ -353,7 +354,7 @@ export const toggleUserStatus: RequestHandler = async (req: any, res) => {
     // No permitir desactivar al último admin activo
     if (existing[0].role === 'admin' && !is_active) {
       const [admins]: any = await req.db.query(
-        "SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND is_active = TRUE AND id != ?",
+        "SELECT COUNT(*) as count FROM users WHERE role IN ('admin', 'superadmin') AND is_active = TRUE AND id != ?",
         [id]
       );
       if (admins[0].count === 0) {
@@ -406,7 +407,7 @@ export const deleteUser: RequestHandler = async (req: any, res) => {
     // No permitir eliminar al último admin
     if (existing[0].role === 'admin') {
       const [admins]: any = await req.db.query(
-        "SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND id != ?",
+        "SELECT COUNT(*) as count FROM users WHERE role IN ('admin', 'superadmin') AND id != ?",
         [id]
       );
       if (admins[0].count === 0) {

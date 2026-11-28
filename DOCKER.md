@@ -280,75 +280,27 @@ Scripts que se ejecutan **solo la primera vez** que se crea el contenedor de MyS
 
 ---
 
-## Sistema de Códigos de Registro
+## Registro de clientes (enlace de un solo uso)
 
-Cada workspace tiene un código único de 4 dígitos para que los clientes se registren automáticamente.
+> Los **códigos de 4 dígitos por workspace** y las **invitaciones** se eliminaron (migraciones `031`/`032`).
+> El único camino de alta pública es el **enlace de registro** (migración `033`). Detalle completo:
+> [`docs/registro-clientes.md`](docs/registro-clientes.md).
 
-### ¿Cómo funciona?
+Resumen:
+1. Un admin (o el superadmin) abre **Administración → Enlaces de registro**, elige workspace, etiqueta
+   opcional y caducidad (24 h, 72 h o 7 días) y pulsa **Generar enlace**.
+2. La URL completa (`https://<front>/registro#t=<token>`) se muestra **una sola vez** para copiarla y
+   enviarla al cliente. En la BD solo queda el SHA-256 del token.
+3. El cliente abre el enlace, completa nombre, NIT, contraseña (y opcionalmente correo y teléfono).
+4. La cuenta queda **pendiente de aprobación** (`is_active = 0`). El admin la ve en **Gestión Clientes**
+   con la etiqueta "Pendiente de aprobación" y la activa con el botón ✅.
 
-1. **Código único por workspace**: Al crear un workspace, se genera automáticamente un código de 4 dígitos (ej: `0071`, `8053`)
+En Docker la tabla `client_registration_links` la crea `docker/mysql/init/02-apply-migrations.sh`
+(bloque "Migración 033"). En una base ya creada, aplicar `server/src/migrations/033_client_registration_links.sql`.
 
-2. **Flujo de registro**:
-   - El admin dice al cliente: "Usa el código 0071 para registrarte"
-   - El cliente abre el portal web y va a "Registrarse"
-   - Ingresa el código de 4 dígitos
-   - El sistema detecta automáticamente a qué workspace se asignará
-   - El cliente completa sus datos y queda registrado
-
-3. **Auto-aprobación**: Si el workspace tiene `auto_approve_registration = TRUE`, el cliente puede usar la app inmediatamente. Si no, requiere aprobación del admin.
-
-### Ver código de un workspace
-
-En el panel de admin:
-1. Ir a **Invitaciones** en el menú lateral
-2. Se muestra el código grande del workspace actual
-3. Click para copiar
-
-### Endpoints públicos (sin autenticación)
+Endpoints públicos (sin JWT, rate limit por IP, cuerpo máximo 10 kb):
 
 ```bash
-# Validar un código
-POST /api/public/validate-code
-Content-Type: application/json
-{"code": "0071"}
-
-# Respuesta
-{
-  "valid": true,
-  "workspaceId": 1,
-  "workspaceName": "General",
-  "autoApprove": true
-}
-
-# Registrar cliente con código
-POST /api/public/register-with-code
-Content-Type: application/json
-{
-  "code": "0071",
-  "fullName": "Juan Pérez",
-  "nit": "12345678",
-  "password": "mipassword123",
-  "email": "juan@email.com"  // opcional
-}
+POST /api/public/registration-links/lookup     {"token": "<43 caracteres>"}
+POST /api/public/registration-links/register   {"token", "fullName", "nit", "password", "email?", "phoneNumber?"}
 ```
-
-### Base de datos
-
-El código se almacena en la tabla `workspaces`:
-
-```sql
-SELECT id, name, registration_code, auto_approve_registration
-FROM workspaces;
-
--- Resultado:
--- id | name    | registration_code | auto_approve_registration
--- 1  | General | 0071              | 1
--- 2  | PROVIAL | 8053              | 1
-```
-
-### Notas técnicas
-
-- Los códigos son únicos a nivel global (no solo dentro del workspace)
-- Se generan automáticamente al crear un workspace
-- No hay límite de usos por código (a diferencia del sistema antiguo de invitation_codes)
-- El código nunca expira

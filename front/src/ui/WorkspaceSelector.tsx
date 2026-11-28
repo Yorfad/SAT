@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { isAdminRole } from '../config/navigation';
 
 export default function WorkspaceSelector() {
-  const { workspaces, currentWorkspace, isLoading, switchWorkspace } = useWorkspace();
+  const { workspaces, currentWorkspace, isConsolidatedView, setConsolidatedView, isLoading, switchWorkspace } = useWorkspace();
   const { user } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -21,15 +21,8 @@ export default function WorkspaceSelector() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Si no hay workspace seleccionado, seleccionar el primero
-  useEffect(() => {
-    if (!currentWorkspace && workspaces.length > 0) {
-      const primary = workspaces.find(w => w.is_primary) || workspaces[0];
-      if (primary) {
-        switchWorkspace(primary);
-      }
-    }
-  }, [currentWorkspace, workspaces, switchWorkspace]);
+  // La selección inicial (workspace primario o vista consolidada) la hace WorkspaceContext al cargar.
+  // Antes aquí se forzaba el primer workspace y eso anulaba la vista consolidada guardada.
 
   // No mostrar si no hay workspaces o está cargando
   if (isLoading || workspaces.length === 0) {
@@ -43,8 +36,8 @@ export default function WorkspaceSelector() {
     );
   }
 
-  const displayName = currentWorkspace?.name || 'Seleccionar';
-  const displayColor = currentWorkspace?.color || '#64748b';
+  const displayName = isConsolidatedView ? 'Todos los workspaces' : (currentWorkspace?.name || 'Seleccionar');
+  const displayColor = isConsolidatedView ? '#f97316' : (currentWorkspace?.color || '#64748b');
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -73,6 +66,26 @@ export default function WorkspaceSelector() {
         <div className="absolute top-full left-0 right-0 mt-1 bg-slate-900 border border-slate-700 rounded-lg shadow-xl z-50 overflow-hidden">
           {/* Lista de Workspaces */}
           <div className="max-h-48 overflow-y-auto">
+            {/* Vista consolidada (admin: sus workspaces; superadmin: todos) */}
+            {isAdminRole(user?.role) && workspaces.length > 1 && (
+              <button
+                onClick={() => {
+                  setConsolidatedView(true);
+                  setIsOpen(false);
+                }}
+                className={`w-full flex items-center gap-3 px-3 py-2.5 hover:bg-slate-800 transition-colors ${
+                  isConsolidatedView ? 'bg-slate-800/50 border-l-2 border-orange-500' : ''
+                }`}
+              >
+                <div className="w-7 h-7 rounded-md flex items-center justify-center flex-shrink-0 bg-orange-600">
+                  <span className="text-white text-xs font-bold">*</span>
+                </div>
+                <div className="flex-1 text-left min-w-0">
+                  <p className="text-sm font-medium text-white truncate">Todos los workspaces</p>
+                  <p className="text-xs text-slate-400">Vista consolidada</p>
+                </div>
+              </button>
+            )}
             {workspaces.map((workspace) => (
               <button
                 key={workspace.id}
@@ -81,7 +94,7 @@ export default function WorkspaceSelector() {
                   setIsOpen(false);
                 }}
                 className={`w-full flex items-center gap-3 px-3 py-2.5 hover:bg-slate-800 transition-colors ${
-                  currentWorkspace?.id === workspace.id
+                  !isConsolidatedView && currentWorkspace?.id === workspace.id
                     ? 'bg-slate-800/50 border-l-2 border-orange-500'
                     : ''
                 }`}

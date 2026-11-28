@@ -63,7 +63,7 @@ const { url } = await uploadToCloudinary(file, 'sat-tasks');
 3. Agregar MySQL
 4. Configurar variables de entorno
 5. Deploy automático
-6. Ejecutar migraciones
+6. Ejecutar migraciones (solo en base nueva; en producción existente ver `docs/despliegue-railway.md`)
 
 ### Fase 2: Archivos (5 min)
 1. Crear cuenta en Cloudinary

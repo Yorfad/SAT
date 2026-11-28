@@ -304,7 +304,7 @@ async function sendReminderEmailToStaff(
   // Obtener emails de admin y empleados
   const [users]: any = await db.query(`
     SELECT email, full_name FROM users
-    WHERE role IN ('admin', 'employee') AND is_active = 1
+    WHERE role IN ('superadmin', 'admin', 'employee') AND is_active = 1
   `);
 
   if (!users || users.length === 0) {

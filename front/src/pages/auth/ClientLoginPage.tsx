@@ -396,13 +396,10 @@ export default function ClientLoginPage() {
             </button>
           </form>
 
-          {/* Footer con link a registro */}
+          {/* Registro: solo mediante el enlace de un solo uso que envía el despacho */}
           <div className="px-8 py-4 bg-slate-900/50 border-t border-slate-700">
             <p className="text-center text-sm text-slate-400">
-              ¿No tienes cuenta?{" "}
-              <Link to="/client/register" className="text-orange-400 hover:text-orange-300 font-medium transition-colors">
-                Regístrate aquí
-              </Link>
+              ¿No tienes cuenta? Usa el enlace de registro que te envió el despacho.
             </p>
           </div>
         </div>

@@ -39,6 +39,10 @@ git push origin main
    - Click en "View Logs" → pestaña "Terminal"
    - Ejecuta: `npm run migrate`
 
+   > **Advertencia (2026-11)**: `npm run migrate` ejecuta TODAS las migraciones y solo sirve para una base
+   > **nueva y vacía**. En la base de producción existente se aplican una a una, con respaldo previo:
+   > ver [`docs/despliegue-railway.md`](docs/despliegue-railway.md) (migraciones 031-034).
+
 6. **Copiar URL del backend**: `https://sat-api.up.railway.app` (o similar)
 
 ## Paso 3: Cloudinary para Archivos (5 minutos)

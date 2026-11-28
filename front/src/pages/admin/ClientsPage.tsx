@@ -51,7 +51,11 @@ type Client = {
   workspace_name?: string | null;
   workspace_color?: string | null;
   custom_fields?: Record<string, string>;
+  /** Inactivo y nunca desactivado: p. ej. registrado por enlace, esperando aprobación */
+  pending_approval?: number | boolean;
 };
+
+const isPending = (c: Client) => !c.is_active && (c.pending_approval === 1 || c.pending_approval === true);
 
 type Employee = { id: number; full_name: string; email?: string };
 
@@ -229,9 +233,31 @@ export default function ClientsPage() {
   const employees = employeesData?.employees || filterOptions?.employees || [];
 
   // Clientes a mostrar
-  const clients: Client[] = filters.length > 0
+  const [onlyPending, setOnlyPending] = useState(false);
+  const baseClients: Client[] = filters.length > 0
     ? (filterMutation.data?.clients || [])
     : allClients;
+  const pendingCount = (allClients as Client[]).filter(isPending).length;
+  const clients: Client[] = onlyPending ? baseClients.filter(isPending) : baseClients;
+
+  // Activar cliente (aprobación de cuentas registradas por enlace o reactivación)
+  const activateMutation = useMutation({
+    mutationFn: async (clientId: number) => {
+      await api.post(`/clients/${clientId}/activate`);
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["all-clients"] });
+    },
+    onError: (error: unknown) => {
+      const msg = (error as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      alert(msg || 'Error al activar el cliente');
+    }
+  });
+
+  const handleActivate = (client: Client) => {
+    const verb = isPending(client) ? 'Aprobar y activar' : 'Activar';
+    if (confirm(`${verb} la cuenta de ${client.full_name}?`)) activateMutation.mutate(client.id);
+  };
 
   // ============ MUTATIONS ============
   // Asignar cliente individual
@@ -540,6 +566,22 @@ export default function ClientsPage() {
         </nav>
       </div>
 
+      {/* Cuentas pendientes de aprobación (registradas por enlace) */}
+      {activeTab === 'clients' && pendingCount > 0 && (
+        <div className="bg-yellow-900/20 border border-yellow-700 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-yellow-200 text-sm">
+            {pendingCount === 1 ? 'Hay 1 cliente pendiente' : `Hay ${pendingCount} clientes pendientes`} de aprobación
+            (registrados con enlace). Revisa sus datos y actívalos con el botón ✅.
+          </p>
+          <button
+            onClick={() => setOnlyPending((v) => !v)}
+            className="px-3 py-1.5 text-sm bg-yellow-700 text-white rounded hover:bg-yellow-600"
+          >
+            {onlyPending ? 'Ver todos' : 'Ver solo pendientes'}
+          </button>
+        </div>
+      )}
+
       {/* Filtros Avanzados (visible en tab clientes) */}
       {activeTab === 'clients' && (
         <div className="bg-slate-900 border border-slate-700 rounded-lg p-4">
@@ -751,9 +793,13 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className={`px-2 py-1 text-xs rounded ${
-                        client.is_active ? 'bg-green-900/80 text-green-300 border border-green-700' : 'bg-red-900/80 text-red-300 border border-red-700'
+                        client.is_active
+                          ? 'bg-green-900/80 text-green-300 border border-green-700'
+                          : isPending(client)
+                          ? 'bg-yellow-900/80 text-yellow-300 border border-yellow-700'
+                          : 'bg-red-900/80 text-red-300 border border-red-700'
                       }`}>
-                        {client.is_active ? 'Activo' : 'Inactivo'}
+                        {client.is_active ? 'Activo' : isPending(client) ? 'Pendiente de aprobación' : 'Inactivo'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center">
@@ -761,6 +807,17 @@ export default function ClientsPage() {
                         className="inline-flex justify-center gap-1 rounded-lg px-2 py-1"
                         style={hasInfractions ? { backgroundColor: darkerBg } : undefined}
                       >
+                        {!client.is_active && (
+                          <button
+                            onClick={() => handleActivate(client)}
+                            disabled={activateMutation.isPending}
+                            className="text-sm hover:opacity-70 px-1 disabled:opacity-50"
+                            style={{ color: infStyle.text }}
+                            title={isPending(client) ? 'Aprobar y activar' : 'Activar'}
+                          >
+                            ✅
+                          </button>
+                        )}
                         <button
                           onClick={() => handleEditProfile(client)}
                           className="text-sm hover:opacity-70 px-1"

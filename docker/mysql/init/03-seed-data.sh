@@ -36,7 +36,6 @@ mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$db" << EOSQL
       ('payments', 'Pagos', 'Registro de pagos', 9),
       ('infractions', 'Infracciones', 'Gestión de infracciones', 10),
       ('expenses', 'Gastos', 'Registro de gastos', 11),
-      ('bundles', 'Paquetes', 'Bundles de servicios', 12),
       ('users', 'Gestión de Usuarios', 'Administración de usuarios', 13),
       ('roles', 'Gestión de Roles', 'Roles y permisos', 14),
       ('audit', 'Auditoría', 'Logs de auditoría', 15),
@@ -73,7 +72,7 @@ mysql -u root -p"$MYSQL_ROOT_PASSWORD" "$db" << EOSQL
     FROM system_pages p
     CROSS JOIN system_actions a
     WHERE a.action_key IN ('view', 'list')
-       OR (p.page_key IN ('clients', 'services', 'tasks', 'invoices', 'expenses', 'bundles', 'users', 'roles', 'infractions', 'payments', 'workspaces')
+       OR (p.page_key IN ('clients', 'services', 'tasks', 'invoices', 'expenses', 'users', 'roles', 'infractions', 'payments', 'workspaces')
            AND a.action_key IN ('create', 'edit', 'delete'))
        OR (p.page_key = 'clients' AND a.action_key IN ('assign', 'activate', 'deactivate'))
        OR (p.page_key = 'tasks' AND a.action_key IN ('complete', 'assign'))

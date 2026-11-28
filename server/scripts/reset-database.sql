@@ -23,6 +23,7 @@ SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS client_pool;
 DROP TABLE IF EXISTS client_service_priorities;
 DROP TABLE IF EXISTS service_operational_costs;
+-- Tablas heredadas de bundles (eliminadas en la migración 031): se borran si existen
 DROP TABLE IF EXISTS client_bundles;
 DROP TABLE IF EXISTS bundle_services;
 DROP TABLE IF EXISTS service_bundles;
@@ -316,44 +317,6 @@ CREATE TABLE IF NOT EXISTS expenses (
   INDEX idx_month_year (expense_year, expense_month),
   INDEX idx_type (expense_type),
   INDEX idx_active (is_active)
-);
-
--- Sistema de Paquetes/Bundles de Servicios
-CREATE TABLE IF NOT EXISTS service_bundles (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  bundle_name VARCHAR(255) NOT NULL,
-  description TEXT NULL,
-  bundle_price DECIMAL(10,2) NOT NULL,
-  is_active BOOLEAN DEFAULT TRUE,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  INDEX idx_active (is_active)
-);
-
-CREATE TABLE IF NOT EXISTS bundle_services (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  bundle_id INT NOT NULL,
-  service_id INT NOT NULL,
-  FOREIGN KEY (bundle_id) REFERENCES service_bundles(id) ON DELETE CASCADE,
-  FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
-  UNIQUE KEY unique_bundle_service (bundle_id, service_id),
-  INDEX idx_bundle (bundle_id),
-  INDEX idx_service (service_id)
-);
-
-CREATE TABLE IF NOT EXISTS client_bundles (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  client_user_id INT NOT NULL,
-  bundle_id INT NOT NULL,
-  custom_price DECIMAL(10,2) NULL,
-  start_date DATE NULL,
-  status VARCHAR(50) DEFAULT 'active',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (client_user_id) REFERENCES users(id) ON DELETE CASCADE,
-  FOREIGN KEY (bundle_id) REFERENCES service_bundles(id) ON DELETE CASCADE,
-  INDEX idx_client (client_user_id),
-  INDEX idx_bundle (bundle_id),
-  INDEX idx_status (status)
 );
 
 -- Sistema de Costos Operativos de Servicios

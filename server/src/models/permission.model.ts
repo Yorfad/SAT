@@ -123,7 +123,6 @@ export const COMMON_PAGES = {
   PAYMENTS: 'payments',
   INFRACTIONS: 'infractions',
   EXPENSES: 'expenses',
-  BUNDLES: 'bundles',
   USERS: 'users',
   ROLES: 'roles',
   AUDIT: 'audit',

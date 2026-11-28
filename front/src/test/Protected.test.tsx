@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, cleanup } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { ROUTE_ROLES } from '../config/navigation'
 
@@ -32,8 +32,8 @@ function renderAt(path: string, role: string | null) {
           element={<Protected roles={ROUTE_ROLES['/admin/users']}><div>USUARIOS</div></Protected>}
         />
         <Route
-          path="/admin/brigade"
-          element={<Protected roles={ROUTE_ROLES['/admin/brigade']}><div>BRIGADA</div></Protected>}
+          path="/admin/registration-links"
+          element={<Protected roles={ROUTE_ROLES['/admin/registration-links']}><div>ENLACES</div></Protected>}
         />
       </Routes>
     </MemoryRouter>
@@ -66,10 +66,21 @@ describe('Protected', () => {
     expect(screen.getByText('USUARIOS')).toBeInTheDocument()
   })
 
-  it('client no renderiza la brigada', () => {
-    renderAt('/admin/brigade', 'client')
-    expect(screen.queryByText('BRIGADA')).not.toBeInTheDocument()
-    expect(screen.getByText('INICIO')).toBeInTheDocument()
+  it('employee y client no renderizan los enlaces de registro', () => {
+    for (const role of ['employee', 'client']) {
+      renderAt('/admin/registration-links', role)
+      expect(screen.queryByText('ENLACES')).not.toBeInTheDocument()
+      expect(screen.getByText('INICIO')).toBeInTheDocument()
+      cleanup()
+    }
+  })
+
+  it('admin y superadmin entran a los enlaces de registro', () => {
+    for (const role of ['admin', 'superadmin']) {
+      renderAt('/admin/registration-links', role)
+      expect(screen.getByText('ENLACES')).toBeInTheDocument()
+      cleanup()
+    }
   })
 
   it('sin sesión redirige a /login', () => {

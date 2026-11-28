@@ -11,6 +11,12 @@ export type FakeHandler = {
 
 export type FakeCall = { sql: string; params: any[] };
 
+/** SQL de authenticateToken (estado real del usuario por petición). */
+export const AUTH_USER_SQL = /SELECT u\.role, u\.is_active FROM users u WHERE u\.id = \? LIMIT 1/;
+
+// Roles por id de las pruebas (mismo mapa que helpers/auth.ts USER_IDS)
+const DEFAULT_AUTH_ROLES: Record<number, string> = { 1: "superadmin", 2: "admin", 3: "employee", 4: "client" };
+
 function neutralRow(): any {
   return new Proxy(
     {},
@@ -27,10 +33,13 @@ function neutralRow(): any {
 export class FakeDb {
   handlers: FakeHandler[] = [];
   calls: FakeCall[] = [];
+  /** Eventos de transacción: begin / commit / rollback / release. */
+  tx: string[] = [];
 
   reset() {
     this.handlers = [];
     this.calls = [];
+    this.tx = [];
   }
 
   on(match: RegExp, result: FakeHandler["result"]) {
@@ -47,6 +56,11 @@ export class FakeDb {
         return typeof h.result === "function" ? h.result(sql, flat) : h.result;
       }
     }
+    // authenticateToken: por defecto el usuario existe, está activo y tiene el rol de su id de prueba
+    if (AUTH_USER_SQL.test(sql)) {
+      const role = DEFAULT_AUTH_ROLES[Number(flat[0])] ?? "client";
+      return [[{ role, is_active: 1 }], []];
+    }
     if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) return [{ affectedRows: 1, insertId: 1 }, []];
     return [[neutralRow()], []];
   }
@@ -56,10 +70,10 @@ export class FakeDb {
   getConnection = async () => ({
     query: this.query,
     execute: this.execute,
-    beginTransaction: async () => undefined,
-    commit: async () => undefined,
-    rollback: async () => undefined,
-    release: () => undefined,
+    beginTransaction: async () => { this.tx.push("begin"); },
+    commit: async () => { this.tx.push("commit"); },
+    rollback: async () => { this.tx.push("rollback"); },
+    release: () => { this.tx.push("release"); },
   });
 
   /** SQL ejecutados que coinciden con `re`. */

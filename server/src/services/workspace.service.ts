@@ -12,9 +12,20 @@ export class WorkspaceService {
   constructor(private db: Pool) {}
 
   /**
-   * Obtener todos los workspaces de un usuario
+   * Obtener todos los workspaces de un usuario.
+   * superadmin: todos los workspaces activos del sistema (rol virtual 'owner'), aunque no tenga membresía.
    */
-  async getUserWorkspaces(userId: number): Promise<WorkspaceWithRole[]> {
+  async getUserWorkspaces(userId: number, role?: string): Promise<WorkspaceWithRole[]> {
+    if (role === 'superadmin') {
+      const [all] = await this.db.execute<WorkspaceWithRole[]>(`
+        SELECT w.*, 'owner' AS role_in_workspace, COALESCE(uw.is_primary, FALSE) AS is_primary
+        FROM workspaces w
+        LEFT JOIN user_workspaces uw ON uw.workspace_id = w.id AND uw.user_id = ?
+        WHERE w.is_active = TRUE
+        ORDER BY is_primary DESC, w.name ASC
+      `, [userId]);
+      return all;
+    }
     const [rows] = await this.db.execute<WorkspaceWithRole[]>(`
       SELECT w.*, uw.role_in_workspace, uw.is_primary
       FROM workspaces w
@@ -72,43 +83,19 @@ export class WorkspaceService {
   }
 
   /**
-   * Generar código de registro único de 4 dígitos
-   */
-  async generateUniqueCode(): Promise<string> {
-    let code: string;
-    let attempts = 0;
-
-    do {
-      code = String(Math.floor(1000 + Math.random() * 9000));
-      const [existing] = await this.db.execute<RowDataPacket[]>(
-        'SELECT id FROM workspaces WHERE registration_code = ?',
-        [code]
-      );
-      if (existing.length === 0) break;
-      attempts++;
-    } while (attempts < 100);
-
-    return code;
-  }
-
-  /**
    * Crear un nuevo workspace
    */
   async createWorkspace(data: CreateWorkspaceDTO, createdBy: number): Promise<number> {
-    // Generar código de registro único
-    const registrationCode = await this.generateUniqueCode();
-
     const [result] = await this.db.execute<ResultSetHeader>(`
-      INSERT INTO workspaces (name, slug, description, color, icon, created_by_user_id, registration_code, auto_approve_registration)
-      VALUES (?, ?, ?, ?, ?, ?, ?, TRUE)
+      INSERT INTO workspaces (name, slug, description, color, icon, created_by_user_id)
+      VALUES (?, ?, ?, ?, ?, ?)
     `, [
       data.name,
       data.slug.toLowerCase(),
       data.description || null,
       data.color || '#3b82f6',
       data.icon || 'building',
-      createdBy,
-      registrationCode
+      createdBy
     ]);
 
     const workspaceId = result.insertId;

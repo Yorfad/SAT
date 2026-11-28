@@ -1,5 +1,11 @@
 import { RequestHandler } from "express";
 import { requestScopeFilter } from "../middleware/resolveWorkspace";
+import { isSuperadmin } from "../middleware/rbac";
+
+// Ingreso y ganancia de un costo operativo son datos financieros: solo los ve/edita superadmin.
+const FINANCIAL_FIELDS = (req: any) =>
+  isSuperadmin(req.user?.role) ? "soc.revenue_amount, soc.profit_amount," : "";
+const FINANCIAL_FORBIDDEN = "Solo el superadministrador puede registrar o modificar el ingreso de un costo operativo";
 
 // Workspace efectivo de un costo operativo (filas antiguas pueden no tener workspace_id)
 const SOC_WS = "COALESCE(soc.workspace_id, cps.workspace_id)";
@@ -22,8 +28,7 @@ export const listOperationalCosts: RequestHandler = async (req: any, res: any) =
         soc.client_user_id,
         u.full_name as client_name,
         soc.cost_amount,
-        soc.revenue_amount,
-        soc.profit_amount,
+        ${FINANCIAL_FIELDS(req)}
         soc.description,
         soc.cost_date,
         soc.created_at,
@@ -79,7 +84,25 @@ export const createOperationalCost: RequestHandler = async (req: any, res: any) 
   const { serviceId, invoiceId, clientUserId, costAmount, revenueAmount, description, costDate } = req.body;
   const createdByUserId = req.user.id;
 
+  if (revenueAmount !== undefined && !isSuperadmin(req.user?.role)) {
+    return res.status(400).json({ message: FINANCIAL_FORBIDDEN });
+  }
+
   try {
+    // Ingreso: el indicado por superadmin o, por defecto, el precio del servicio para ese cliente
+    let revenue = revenueAmount;
+    if (revenue === undefined) {
+      const [[price]]: any = await req.db.query(
+        `SELECT COALESCE(cs.custom_price, s.default_price, 0) AS price
+           FROM services s
+           LEFT JOIN client_services cs ON cs.service_id = s.id AND cs.client_user_id = ? AND cs.status = 'active'
+          WHERE s.id = ?
+          LIMIT 1`,
+        [clientUserId, serviceId]
+      );
+      revenue = Number(price?.price || 0);
+    }
+
     // Workspace del costo: el actual o, en vista consolidada, el del cliente
     let workspaceId = req.workspaceId || null;
     if (!workspaceId) {
@@ -92,7 +115,7 @@ export const createOperationalCost: RequestHandler = async (req: any, res: any) 
       `INSERT INTO service_operational_costs
        (service_id, invoice_id, client_user_id, cost_amount, revenue_amount, description, cost_date, created_by_user_id, workspace_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [serviceId, invoiceId || null, clientUserId, costAmount, revenueAmount, description || null, costDate, createdByUserId, workspaceId]
+      [serviceId, invoiceId || null, clientUserId, costAmount, revenue, description || null, costDate, createdByUserId, workspaceId]
     );
 
     res.json({
@@ -113,6 +136,10 @@ export const createOperationalCost: RequestHandler = async (req: any, res: any) 
 export const updateOperationalCost: RequestHandler = async (req: any, res: any) => {
   const { id } = req.params;
   const { costAmount, revenueAmount, description, costDate } = req.body;
+
+  if (revenueAmount !== undefined && !isSuperadmin(req.user?.role)) {
+    return res.status(400).json({ message: FINANCIAL_FORBIDDEN });
+  }
 
   try {
     const updates: string[] = [];
@@ -266,8 +293,7 @@ export const getServiceOperationalCosts: RequestHandler = async (req: any, res: 
         soc.client_user_id,
         u.full_name as client_name,
         soc.cost_amount,
-        soc.revenue_amount,
-        soc.profit_amount,
+        ${FINANCIAL_FIELDS(req)}
         soc.description,
         soc.cost_date,
         creator.full_name as created_by_name

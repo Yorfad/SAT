@@ -308,37 +308,6 @@ db="$MYSQL_DATABASE"
           INDEX idx_month_year (expense_year, expense_month)
         );
 
-        CREATE TABLE IF NOT EXISTS service_bundles (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          bundle_name VARCHAR(255) NOT NULL,
-          description TEXT NULL,
-          bundle_price DECIMAL(10,2) NOT NULL,
-          is_active BOOLEAN DEFAULT TRUE,
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-        );
-
-        CREATE TABLE IF NOT EXISTS bundle_services (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          bundle_id INT NOT NULL,
-          service_id INT NOT NULL,
-          FOREIGN KEY (bundle_id) REFERENCES service_bundles(id) ON DELETE CASCADE,
-          FOREIGN KEY (service_id) REFERENCES services(id) ON DELETE CASCADE,
-          UNIQUE KEY unique_bundle_service (bundle_id, service_id)
-        );
-
-        CREATE TABLE IF NOT EXISTS client_bundles (
-          id INT AUTO_INCREMENT PRIMARY KEY,
-          client_user_id INT NOT NULL,
-          bundle_id INT NOT NULL,
-          custom_price DECIMAL(10,2) NULL,
-          start_date DATE NULL,
-          status VARCHAR(50) DEFAULT 'active',
-          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-          FOREIGN KEY (client_user_id) REFERENCES users(id) ON DELETE CASCADE,
-          FOREIGN KEY (bundle_id) REFERENCES service_bundles(id) ON DELETE CASCADE
-        );
-
         ALTER TABLE services
         ADD COLUMN IF NOT EXISTS has_operational_cost BOOLEAN DEFAULT FALSE,
         ADD COLUMN IF NOT EXISTS operational_cost_type ENUM('none', 'fixed', 'variable') DEFAULT 'none',
@@ -571,7 +540,6 @@ db="$MYSQL_DATABASE"
         ALTER TABLE service_operational_costs ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
         ALTER TABLE client_pool ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
         ALTER TABLE client_services ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
-        ALTER TABLE service_bundles ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
         ALTER TABLE client_infractions ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
         ALTER TABLE client_omisos ADD COLUMN IF NOT EXISTS workspace_id INT NULL;
 
@@ -580,6 +548,34 @@ db="$MYSQL_DATABASE"
         SELECT 'General', 'general', 'Workspace principal', TRUE, '#3b82f6', 'globe'
         WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE slug = 'general');
     " "Migración 012 - Sistema de workspaces"
+
+    # ============================================
+    # MIGRACIÓN 033: Enlaces de registro de clientes (un solo uso)
+    # (bundles e invitaciones se eliminaron: migraciones 031 y 032)
+    # ============================================
+    apply_migration "$db" "
+        CREATE TABLE IF NOT EXISTS client_registration_links (
+          id INT AUTO_INCREMENT PRIMARY KEY,
+          token_hash CHAR(64) NOT NULL,
+          workspace_id INT NOT NULL,
+          label VARCHAR(100) NULL,
+          created_by_user_id INT NOT NULL,
+          created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          expires_at DATETIME NOT NULL,
+          used_at DATETIME NULL,
+          used_by_user_id INT NULL,
+          used_ip VARCHAR(45) NULL,
+          revoked_at DATETIME NULL,
+          revoked_by_user_id INT NULL,
+          UNIQUE KEY uq_crl_token_hash (token_hash),
+          INDEX idx_crl_workspace_created (workspace_id, created_at),
+          INDEX idx_crl_expires (expires_at),
+          FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+          FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE CASCADE,
+          FOREIGN KEY (used_by_user_id) REFERENCES users(id) ON DELETE SET NULL,
+          FOREIGN KEY (revoked_by_user_id) REFERENCES users(id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+    " "Migración 033 - Enlaces de registro de clientes"
 
 echo ""
 echo "Base de datos $db migrada exitosamente!"

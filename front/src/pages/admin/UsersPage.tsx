@@ -6,7 +6,7 @@ interface User {
   id: number;
   email: string;
   full_name: string;
-  role: 'admin' | 'employee';
+  role: 'superadmin' | 'admin' | 'employee';
   is_active: boolean;
   created_at: string;
 }
@@ -183,7 +183,7 @@ export default function UsersPage() {
       email: user.email,
       password: '',
       full_name: user.full_name,
-      role: user.role
+      role: user.role === 'superadmin' ? 'admin' : user.role
     });
     setShowModal(true);
   };
@@ -289,6 +289,7 @@ export default function UsersPage() {
           className="px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white"
         >
           <option value="">Todos los roles</option>
+          <option value="superadmin">Superadministrador</option>
           <option value="admin">Administradores</option>
           <option value="employee">Empleados</option>
         </select>
@@ -325,14 +326,19 @@ export default function UsersPage() {
                 </td>
                 <td className="px-4 py-3">
                   <span className={`px-2 py-1 text-xs rounded ${
-                    user.role === 'admin'
+                    user.role === 'superadmin'
+                      ? 'bg-orange-900/50 text-orange-300'
+                      : user.role === 'admin'
                       ? 'bg-purple-900/50 text-purple-300'
                       : 'bg-blue-900/50 text-blue-300'
                   }`}>
-                    {user.role === 'admin' ? 'Administrador' : 'Empleado'}
+                    {user.role === 'superadmin' ? 'Superadministrador' : user.role === 'admin' ? 'Administrador' : 'Empleado'}
                   </span>
                 </td>
                 <td className="px-4 py-3 text-center">
+                  {user.role === 'superadmin' ? (
+                    <span className="px-2 py-1 text-xs rounded bg-green-900/50 text-green-300">Activo</span>
+                  ) : (
                   <button
                     onClick={() => toggleStatusMutation.mutate({
                       id: user.id,
@@ -346,8 +352,13 @@ export default function UsersPage() {
                   >
                     {user.is_active ? 'Activo' : 'Inactivo'}
                   </button>
+                  )}
                 </td>
                 <td className="px-4 py-3">
+                  {user.role === 'superadmin' ? (
+                    // El superadministrador del sistema es de solo lectura (el backend también lo protege)
+                    <span className="text-xs text-slate-500">Solo lectura</span>
+                  ) : (
                   <div className="flex gap-2">
                     <button
                       onClick={() => openEditModal(user)}
@@ -375,6 +386,7 @@ export default function UsersPage() {
                       Eliminar
                     </button>
                   </div>
+                  )}
                 </td>
               </tr>
             ))}

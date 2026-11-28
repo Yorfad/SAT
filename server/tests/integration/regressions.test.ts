@@ -11,27 +11,33 @@ import { errorHandler } from "../../src/middleware/error";
 
 beforeEach(() => fakeDb.reset());
 
-describe("C1: registro público no puede crear roles elevados", () => {
-  it("POST /api/auth/register con role=admin no crea admin", async () => {
-    const res = await request(app).post("/api/auth/register").send({
-      email: "x@test.local", password: "password123", full_name: "Atacante", nit: "12345", role: "admin",
-    });
-    // O la validación lo rechaza (400) o se crea como client
-    if (res.status === 400) return;
-    const insert = fakeDb.sqlMatching(/INSERT INTO users/)[0];
-    expect(insert).toBeDefined();
-    expect(insert.params[4]).toBe("client");
-    expect(insert.params).not.toContain("admin");
-  });
+describe("C1: caminos antiguos de registro eliminados (solo existe el enlace de registro)", () => {
+  const removed: Array<["get" | "post", string]> = [
+    ["post", "/api/auth/register"],
+    ["post", "/api/auth/client/register"],
+    ["post", "/api/public/register-with-code"],
+    ["post", "/api/public/validate-code"],
+    ["get", "/api/invitations"],
+    ["get", "/api/bundles"],
+    ["get", "/api/board"],
+  ];
 
-  it("sin role en el body el usuario se crea como client e ignora workspace_id del body", async () => {
-    fakeDb.on(/assignment_type|FROM services/, [[], []]);
-    const res = await request(app).post("/api/auth/register").send({
-      email: "y@test.local", password: "password123", full_name: "Cliente", nit: "54321", workspace_id: 99,
+  for (const [method, path] of removed) {
+    it(`${method.toUpperCase()} ${path} sin token => 404`, async () => {
+      const res = await (request(app) as any)[method](path).send({
+        email: "x@test.local", password: "password123", full_name: "Atacante", nit: "12345", role: "admin", code: "1001",
+      });
+      expect(res.status).toBe(404);
+      expect(fakeDb.sqlMatching(/INSERT INTO users/)).toHaveLength(0);
     });
-    expect(res.status).toBe(201);
-    expect(fakeDb.sqlMatching(/INSERT INTO users/)[0].params[4]).toBe("client");
-    expect(fakeDb.sqlMatching(/INSERT INTO clients_profiles/)[0].params[1]).toBeNull();
+  }
+
+  it("rutas de Brigada eliminadas también con token de staff => 404", async () => {
+    for (const path of ["/api/board", "/api/board/checklist/1", "/api/board/invoice/1/observations"]) {
+      const req = path === "/api/board" ? request(app).get(path) : request(app).patch(path).send({});
+      const res = await req.set("Authorization", bearer("admin"));
+      expect(res.status).toBe(404);
+    }
   });
 });
 

@@ -315,7 +315,7 @@ export const getPoolStats: RequestHandler = async (req: any, res: any) => {
        FROM users u
        LEFT JOIN client_pool cpool ON cpool.assigned_to_user_id = u.id
        LEFT JOIN clients_profiles cp_profile ON cp_profile.user_id = cpool.client_user_id
-       WHERE u.role IN ('admin', 'employee')
+       WHERE u.role IN ('superadmin', 'admin', 'employee')
        AND u.is_active = TRUE ${workspaceFilter}
        GROUP BY u.id, u.full_name
        ORDER BY completed_count DESC`,

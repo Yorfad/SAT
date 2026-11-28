@@ -138,6 +138,10 @@ CLOUDINARY_API_SECRET=tu_api_secret
    - Ve a la pestaña "Terminal"
    - Ejecuta: `npm run migrate`
 
+   > **Advertencia (2026-11)**: `npm run migrate` ejecuta TODAS las migraciones y solo sirve para una base
+   > **nueva y vacía**. En la base de producción existente se aplican una a una, con respaldo previo:
+   > ver [`docs/despliegue-railway.md`](docs/despliegue-railway.md) (migraciones 031-034).
+
 ### Paso 3: Configurar Railway.toml (Opcional)
 
 Crea `server/railway.toml`:

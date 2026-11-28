@@ -9,17 +9,15 @@ import { env } from "./config/env";
 
 import publicRoutes from "./routes/public.routes";
 import authRoutes from "./routes/auth.routes";
-import { publicValidateCode, publicRegisterWithCode } from "./controllers/invitation.controller";
+import registrationLinksRoutes, { publicRegistrationRouter } from "./routes/registration-links.routes";
 import clientsRoutes from "./routes/clients.routes";
 import servicesRoutes from "./routes/services.routes";
 import invoicesRoutes from "./routes/invoices.routes";
-import boardRoutes from "./routes/board.routes";
 import myClientsRoutes from "./routes/my-clients.routes";
 import observationsRoutes from "./routes/observations.routes";
 import paymentsRoutes from "./routes/payments.routes";
 import infractionsRoutes from "./routes/infractions.routes";
 import expensesRoutes from "./routes/expenses.routes";
-import bundlesRoutes from "./routes/bundles.routes";
 import operationalCostsRoutes from "./routes/operational-costs.routes";
 import adminRoutes from "./routes/admin.routes";
 import clientManagementRoutes from "./routes/client-management.routes";
@@ -28,7 +26,6 @@ import clientPrioritiesRoutes from "./routes/client-priorities.routes";
 import userManagementRoutes from "./routes/user-management.routes";
 import rolesPermissionsRoutes from "./routes/roles-permissions.routes";
 import workspaceRoutes from "./routes/workspace.routes";
-import invitationsRoutes from "./routes/invitations.routes";
 import clientFieldsRoutes from "./routes/client-fields.routes";
 import bulkAssignmentRoutes from "./routes/bulk-assignment.routes";
 import expenseCategoriesRoutes from "./routes/expense-categories.routes";
@@ -45,8 +42,9 @@ import { errorHandler } from "./middleware/error";
 
 const app = express();
 
-// Trust proxy - Required for Railway deployment
-app.set('trust proxy', true);
+// Trust proxy: exactamente UN salto (el proxy de Railway). Con `true` el cliente podría falsear su IP
+// enviando X-Forwarded-For y saltarse los rate limits.
+app.set('trust proxy', 1);
 
 app.use(helmet());
 // CORS: permitir orígenes configurados y localhost
@@ -69,7 +67,9 @@ app.use(cors({
   },
   credentials: true
 }));
-app.use(express.json({ limit: "2mb" }));
+// El registro público usa su propio parser con límite de 10 kb (montado en su router).
+const jsonParser = express.json({ limit: "2mb" });
+app.use((req, res, next) => (req.path.toLowerCase().startsWith("/api/public/registration-links") ? next() : jsonParser(req, res, next)));
 app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 
 
@@ -79,11 +79,9 @@ app.get("/health", (_req, res) => res.json({ status: "ok", timestamp: new Date()
 app.get("/api/health", (_req, res) => res.json({ ok: true, ts: new Date().toISOString() }));
 
 
-// Registro con código de invitación: NO requiere tenant (busca el código en todos los tenants)
-// IMPORTANTE: Registrar ANTES de publicRoutes para evitar conflicto con resolveTenant
-const registerLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 20 });
-app.post("/api/public/validate-code", registerLimiter, publicValidateCode);
-app.post("/api/public/register-with-code", registerLimiter, publicRegisterWithCode);
+// Registro público de clientes por enlace de un solo uso (sin JWT). Monta su propio límite de cuerpo
+// (10 kb), rate limit por IP y Cache-Control: no-store. Debe ir ANTES de publicRoutes.
+app.use("/api/public/registration-links", publicRegistrationRouter);
 
 // Público: rutas que requieren tenant para branding (DESPUÉS de las rutas sin tenant)
 app.use("/api/public", publicRoutes);
@@ -102,13 +100,11 @@ app.use("/api/auth", authLimiter, authRoutes);
 app.use("/api/clients", clientsRoutes);
 app.use("/api/services", servicesRoutes);
 app.use("/api/invoices", invoicesRoutes);
-app.use("/api/board", boardRoutes);
 app.use("/api/my-clients", myClientsRoutes);
 app.use("/api/observations", observationsRoutes);
 app.use("/api/payments", paymentsRoutes);
 app.use("/api/infractions", infractionsRoutes);
 app.use("/api/expenses", expensesRoutes);
-app.use("/api/bundles", bundlesRoutes);
 app.use("/api/operational-costs", operationalCostsRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/client-management", clientManagementRoutes);
@@ -117,7 +113,7 @@ app.use("/api/priorities", clientPrioritiesRoutes);
 app.use("/api/user-management", userManagementRoutes);
 app.use("/api/roles-permissions", rolesPermissionsRoutes);
 app.use("/api/workspaces", workspaceRoutes);
-app.use("/api/invitations", invitationsRoutes);
+app.use("/api/registration-links", registrationLinksRoutes);
 app.use("/api/client-fields", clientFieldsRoutes);
 app.use("/api/bulk-assignment", bulkAssignmentRoutes);
 app.use("/api/expense-categories", expenseCategoriesRoutes);

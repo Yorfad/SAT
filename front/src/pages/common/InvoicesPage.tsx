@@ -28,7 +28,7 @@ export default function InvoicesPage(){
   if (isLoading) return <div className="p-6">Cargando…</div>;
   
   // Si es admin/employee, mostrar mensaje
-  if (user?.role === "admin" || user?.role === "employee") {
+  if (user?.role === "superadmin" || user?.role === "admin" || user?.role === "employee") {
     return (
       <div className="p-6">
         <h1 className="text-2xl font-semibold mb-3">Facturas</h1>

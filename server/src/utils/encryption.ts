@@ -30,3 +30,13 @@ decipher.setAuthTag(tag);
 const dec = Buffer.concat([decipher.update(data), decipher.final()]);
 return dec.toString("utf8");
 }
+
+/** SHA-256 hex (64 chars) of a single-use token. Only this hash is stored in the DB, never the token. */
+export function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+/** Random URL-safe token: 32 bytes => 43 base64url chars. */
+export function randomUrlToken(bytes: number = 32): string {
+  return crypto.randomBytes(bytes).toString("base64url");
+}

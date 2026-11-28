@@ -10,7 +10,7 @@ export const listMyWorkspaces: RequestHandler = async (req: any, res) => {
   try {
     const workspaceService = new WorkspaceService(req.db);
     const userId = req.user.id;
-    const workspaces = await workspaceService.getUserWorkspaces(userId);
+    const workspaces = await workspaceService.getUserWorkspaces(userId, req.user.role);
     res.json(workspaces);
   } catch (error) {
     console.error('Error listing workspaces:', error);

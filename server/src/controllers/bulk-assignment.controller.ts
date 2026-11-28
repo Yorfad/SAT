@@ -382,7 +382,7 @@ export const getEmployeesForAssignment: RequestHandler = async (req: any, res: a
     let query = `
       SELECT u.id, u.full_name, u.email
       FROM users u
-      WHERE u.role IN ('admin', 'employee') AND u.is_active = TRUE
+      WHERE u.role IN ('superadmin', 'admin', 'employee') AND u.is_active = TRUE
     `;
     const params: any[] = [];
 
@@ -390,7 +390,7 @@ export const getEmployeesForAssignment: RequestHandler = async (req: any, res: a
     if (workspaceId) {
       query += `
         AND (
-          u.role = 'admin'
+          u.role IN ('admin', 'superadmin')
           OR EXISTS (
             SELECT 1 FROM user_workspaces uw
             WHERE uw.user_id = u.id AND uw.workspace_id = ?

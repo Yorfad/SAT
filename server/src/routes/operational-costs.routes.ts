@@ -35,7 +35,8 @@ router.post(
       invoiceId: z.number().int().positive().optional(),
       clientUserId: z.number().int().positive(),
       costAmount: z.number().nonnegative(),
-      revenueAmount: z.number().positive(),
+      // Solo superadmin puede enviarlo (el controlador responde 400 a admin/employee)
+      revenueAmount: z.number().positive().optional(),
       description: z.string().optional(),
       costDate: z.string() // ISO date string
     })

@@ -32,9 +32,9 @@ Sistema completo de control de acceso basado en roles (RBAC) con:
 
 | Rol | Alcance | Notas |
 |---|---|---|
-| `superadmin` | Nivel más alto, **un único usuario** (`admin@acme.com`, migración `029`). Todos los workspaces activos. | Pasa todo guard que admita `admin`. **Único con acceso a finanzas.** No se puede borrar, desactivar, degradar ni cambiar su contraseña desde user-management; nadie puede crear ni asignar el rol `superadmin`. No aparece en el listado de usuarios. |
+| `superadmin` | Nivel más alto, **un único usuario** (`admin@acme.com`, migración `029`). Todos los workspaces activos. | Pasa todo guard que admita `admin`. **Único con acceso a finanzas.** No se puede borrar, desactivar, degradar ni cambiar su contraseña desde user-management; nadie puede crear ni asignar el rol `superadmin`. Aparece en el listado de usuarios como "Superadministrador" en **solo lectura** (sin editar/borrar/desactivar). |
 | `admin` | Administración de su(s) workspace(s) por membresía (`user_workspaces`). | Sin acceso a finanzas (403). Conserva `permissions: ['*']` para `requirePermission`. |
-| `employee` | Operación diaria: clientes asignados, tareas, brigada, registro de cobros. | Sin finanzas ni totales. |
+| `employee` | Operación diaria: clientes asignados, tareas, registro de cobros. | Sin finanzas ni totales. Sin acceso al ingreso/ganancia de costos operativos. |
 | `client` | Su propio panel. | — |
 
 Reglas de `requireRoles` (backend) y `roleAllowed` (frontend, `front/src/config/navigation.ts`):
@@ -42,6 +42,11 @@ Reglas de `requireRoles` (backend) y `roleAllowed` (frontend, `front/src/config/
 - `requireRoles("superadmin")` => solo `superadmin` (rutas financieras).
 - Sin usuario autenticado => 401; rol no permitido => 403.
 - `requirePermission` / `requireAnyPermission` / `requireAllPermissions` / `requireResourceAccess`: `admin` y `superadmin` pasan sin consultar la BD.
+- `authenticateToken` consulta en cada petición `users.role` y `users.is_active`: una cuenta desactivada o
+  eliminada recibe 401 aunque su JWT siga vigente, y el rol efectivo es siempre el de la BD.
+- Las páginas `bundles` e `invitations` (y sus permisos `bundles:*`, `invitations:*`) se eliminaron
+  (migraciones `031` y `032`). La página **Enlaces de registro** (`/admin/registration-links`) no usa
+  permisos granulares: es exclusiva de `admin`/`superadmin` (`requireRoles("admin")`).
 
 ## Casos de Uso
 

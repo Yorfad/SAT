@@ -8,6 +8,19 @@ export type { Workspace };
 
 export const CONSOLIDATED_WORKSPACE = 'all';
 
+const WS_PREF_VERSION_KEY = 'workspacePrefVersion';
+const WS_PREF_VERSION = '2';
+
+/** Rol del usuario en sesión (AuthContext lo guarda en localStorage 'user'). */
+function currentUserRole(): string | null {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? (JSON.parse(raw)?.role ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
 interface WorkspaceContextType {
   workspaces: Workspace[];
   currentWorkspace: Workspace | null;
@@ -56,9 +69,16 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
     enabled: !!localStorage.getItem('token'),
   });
 
-  // Cargar workspace guardado o usar el primario
+  // Cargar workspace guardado o usar el primario.
+  // superadmin (acceso a todos los workspaces) arranca en vista consolidada si no eligió nada,
+  // y una única vez tras esta versión (antes quedaba fijo en "General", que no tiene clientes).
   useEffect(() => {
     if (workspaces.length > 0 && !isInitialized) {
+      if (currentUserRole() === 'superadmin' && localStorage.getItem(WS_PREF_VERSION_KEY) !== WS_PREF_VERSION) {
+        localStorage.setItem(WS_PREF_VERSION_KEY, WS_PREF_VERSION);
+        localStorage.setItem('consolidatedView', 'true');
+        localStorage.removeItem('currentWorkspace');
+      }
       const savedWorkspaceSlug = localStorage.getItem('currentWorkspace');
       const savedConsolidated = localStorage.getItem('consolidatedView') === 'true';
 
@@ -77,6 +97,11 @@ export function WorkspaceProvider({ children }: WorkspaceProviderProps) {
             localStorage.setItem('currentWorkspace', primary.slug);
           }
         }
+      } else if (currentUserRole() === 'superadmin') {
+        // superadmin sin preferencia guardada: vista consolidada (todos los workspaces)
+        setIsConsolidatedView(true);
+        setCurrentWorkspace(null);
+        localStorage.setItem('consolidatedView', 'true');
       } else {
         // Usar workspace primario por defecto
         const primary = workspaces.find(w => w.is_primary) || workspaces[0];

@@ -338,7 +338,7 @@ export default function AdminDashboard(){
               </svg>
               Proyección del Mes
             </h2>
-            <span className="text-sm text-slate-400">Basado en clientes activos y bundles</span>
+            <span className="text-sm text-slate-400">Basado en clientes activos y sus servicios asignados</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
@@ -346,8 +346,7 @@ export default function AdminDashboard(){
               <p className="text-sm text-slate-400 mb-1">Ingresos Proyectados</p>
               <p className="text-2xl font-bold text-green-400">{money(projections.projections?.totalIngresos ?? 0)}</p>
               <p className="text-xs text-slate-500 mt-1">
-                Servicios: {money(projections.breakdown?.ingresos?.serviciosIndividuales ?? 0)} •
-                Bundles: {money(projections.breakdown?.ingresos?.bundles ?? 0)}
+                Servicios asignados: {money(projections.breakdown?.ingresos?.serviciosIndividuales ?? 0)}
               </p>
             </div>
 
@@ -355,7 +354,7 @@ export default function AdminDashboard(){
               <p className="text-sm text-slate-400 mb-1">Gastos Proyectados</p>
               <p className="text-2xl font-bold text-red-400">{money(projections.projections?.totalGastos ?? 0)}</p>
               <p className="text-xs text-slate-500 mt-1">
-                Op. Bundles: {money(projections.breakdown?.gastos?.costosOperacionalesBundles ?? 0)} •
+                Op. servicios: {money(projections.breakdown?.gastos?.costosOperacionalesServicios ?? 0)} •
                 Recurrentes: {money(projections.breakdown?.gastos?.gastosRecurrentes ?? 0)}
               </p>
             </div>
@@ -390,14 +389,14 @@ export default function AdminDashboard(){
                   <div key={client.id} className="bg-slate-900/30 rounded p-2 border border-slate-700">
                     <p className="text-sm font-medium text-white">{client.full_name}</p>
                     <p className="text-xs text-slate-400">
-                      {client.services_count} servicios • {client.bundles_count} bundles
+                      {client.services_count} servicios
                     </p>
                     <p className="text-xs text-green-400">
-                      +{money(Number(client.individual_services_income) + Number(client.bundle_income))}
+                      +{money(Number(client.individual_services_income) || 0)}
                     </p>
-                    {Number(client.bundle_costs) > 0 && (
+                    {Number(client.service_op_costs) > 0 && (
                       <p className="text-xs text-red-400">
-                        -{money(client.bundle_costs)} (costos op.)
+                        -{money(Number(client.service_op_costs))} (costos op.)
                       </p>
                     )}
                   </div>

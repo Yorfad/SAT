@@ -18,6 +18,10 @@ export const listClients: RequestHandler = async (req: any, res: any) => {
         u.full_name,
         u.nit,
         u.is_active,
+        u.created_at,
+        u.deactivated_at,
+        -- Pendiente de aprobación: inactivo y nunca desactivado (p. ej. registrado por enlace)
+        (u.is_active = FALSE AND u.deactivated_at IS NULL) AS pending_approval,
         u.assigned_to_user_id,
         u.services_disabled_by_infractions,
         assigned_user.full_name as assigned_to_name,
@@ -266,7 +270,7 @@ export const getFilterOptions: RequestHandler = async (req: any, res: any) => {
     );
 
     const [employees] = await req.db.query(
-      `SELECT id, full_name FROM users WHERE role IN ('admin', 'employee') AND is_active = TRUE ORDER BY full_name ASC`
+      `SELECT id, full_name FROM users WHERE role IN ('superadmin', 'admin', 'employee') AND is_active = TRUE ORDER BY full_name ASC`
     );
 
     res.json({

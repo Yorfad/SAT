@@ -335,28 +335,12 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
       [...wsFilterCP.params]
     );
 
-    // 2. Ingresos de bundles activos (clientes con bundles asignados)
-    const [bundleIncome]: any = await req.db.query(
-      `SELECT
-        COALESCE(SUM(COALESCE(cb.custom_price, sb.bundle_price)), 0) as total_income
-       FROM client_bundles cb
-       INNER JOIN service_bundles sb ON sb.id = cb.bundle_id
-       INNER JOIN users u ON u.id = cb.client_user_id
-       LEFT JOIN clients_profiles cp ON cp.user_id = u.id
-       WHERE cb.status = 'active'
-       AND sb.is_active = TRUE
-       AND u.is_active = TRUE
-       AND u.services_disabled_by_infractions = FALSE
-       ${wsFilterCP.sql}`,
-      [...wsFilterCP.params]
-    );
-
-    const totalIngresosProyectados = Number(individualServices[0].total_income || 0) + Number(bundleIncome[0].total_income || 0);
+    const totalIngresosProyectados = Number(individualServices[0].total_income || 0);
 
     // ========== GASTOS PROYECTADOS ==========
 
     // 1. Gastos operativos de servicios con costos operativos
-    const [bundleOperationalCosts]: any = await req.db.query(
+    const [serviceOperationalCosts]: any = await req.db.query(
       `SELECT
         COALESCE(SUM(s.operational_cost_amount), 0) as total_costs
        FROM client_services cs
@@ -396,7 +380,7 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
     );
 
     const totalGastosProyectados =
-      Number(bundleOperationalCosts[0].total_costs || 0) +
+      Number(serviceOperationalCosts[0].total_costs || 0) +
       Number(recurringExpenses[0].total || 0) +
       Number(oneTimeExpenses[0].total || 0);
 
@@ -404,16 +388,14 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
     const gananciaProyectada = totalIngresosProyectados - totalGastosProyectados;
 
     // ========== DESGLOSE DE CLIENTES Y SERVICIOS ==========
-    // Subconsultas agregadas por cliente (evita el fan-out de JOIN servicios x bundles)
+    // Subconsulta agregada por cliente (servicios asignados individualmente)
     const [clientBreakdown] = await req.db.query(
       `SELECT
         u.id,
         u.full_name,
         COALESCE(svc.services_count, 0) as services_count,
-        COALESCE(bnd.bundles_count, 0) as bundles_count,
         COALESCE(svc.income, 0) as individual_services_income,
-        COALESCE(bnd.income, 0) as bundle_income,
-        COALESCE(svc.op_costs, 0) as bundle_costs
+        COALESCE(svc.op_costs, 0) as service_op_costs
        FROM users u
        LEFT JOIN clients_profiles cp ON cp.user_id = u.id
        LEFT JOIN (
@@ -426,15 +408,6 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
           WHERE cs.status = 'active'
           GROUP BY cs.client_user_id
        ) svc ON svc.client_user_id = u.id
-       LEFT JOIN (
-         SELECT cb.client_user_id,
-                COUNT(*) as bundles_count,
-                SUM(COALESCE(cb.custom_price, sb.bundle_price)) as income
-           FROM client_bundles cb
-           JOIN service_bundles sb ON sb.id = cb.bundle_id AND sb.is_active = TRUE
-          WHERE cb.status = 'active'
-          GROUP BY cb.client_user_id
-       ) bnd ON bnd.client_user_id = u.id
        WHERE u.role = 'client'
        AND u.is_active = TRUE
        AND u.services_disabled_by_infractions = FALSE
@@ -455,11 +428,10 @@ export const getFinancialProjections: RequestHandler = async (req: any, res: any
       },
       breakdown: {
         ingresos: {
-          serviciosIndividuales: Number(individualServices[0].total_income || 0),
-          bundles: Number(bundleIncome[0].total_income || 0)
+          serviciosIndividuales: Number(individualServices[0].total_income || 0)
         },
         gastos: {
-          costosOperacionalesBundles: Number(bundleOperationalCosts[0].total_costs || 0),
+          costosOperacionalesServicios: Number(serviceOperationalCosts[0].total_costs || 0),
           gastosRecurrentes: Number(recurringExpenses[0].total || 0),
           gastosUnicos: Number(oneTimeExpenses[0].total || 0)
         }

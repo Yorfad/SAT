@@ -4,9 +4,12 @@ Este directorio contiene scripts para insertar datos de ejemplo en la base de da
 
 ## Requisitos Previos
 
-1. La base de datos debe estar creada y migrada
-2. El tenant `default` debe existir en la tabla `tenants`
-3. Los servicios básicos deben estar creados (ya existen en el dump)
+1. La base de datos debe estar creada y migrada (nunca usar estos scripts contra producción ni contra `sat_acme`
+   con datos reales: ver constitución sec. 9)
+2. Los servicios básicos deben estar creados (ya existen en el dump)
+
+> Nota: el sistema es de instancia única. Las consultas de verificación de abajo con `tenant_id` provienen de
+> una versión multi-tenant antigua; en el esquema actual esa columna no existe y basta con omitir el filtro.
 
 ## Opción 1: Script SQL
 
@@ -80,6 +83,18 @@ JOIN monthly_invoices mi ON mi.id = msc.invoice_id
 JOIN users u ON u.id = mi.client_user_id
 WHERE msc.tenant_id = 1 AND msc.status = 'pending';
 ```
+
+## Otros scripts del directorio
+
+| Script | Uso |
+|---|---|
+| `reset-database.sql` / `reset-db.js` | Reset completo de un esquema antiguo de desarrollo (BORRA todo). Ya no crea tablas de bundles; solo borra las heredadas si existen. |
+| `check-db-duplicates.ts` | Diagnóstico de duplicados (p. ej. NIT) antes de crear índices únicos (ver migración `034`). |
+| `diagnose-income-consistency.sql` | Diagnóstico previo a la migración `030`. |
+| `import-provial-clients.ts`, `verify-provial-import.ts` | Importación/verificación de clientes PROVIAL. |
+| `apply-specific-migrations.ts` | Aplica migraciones concretas (no usar contra producción sin respaldo). |
+
+`apply-bundles-migration.js` se eliminó junto con la funcionalidad de bundles (migración `031`).
 
 ## Notas
 

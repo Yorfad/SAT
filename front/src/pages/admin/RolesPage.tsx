@@ -255,12 +255,6 @@ const pageDescriptions: Record<string, { icon: string; label: string; descriptio
     description: 'Catálogo de servicios: crear, editar precios, configurar recurrencia',
     category: 'Operaciones',
   },
-  bundles: {
-    icon: '📦',
-    label: 'Bundles',
-    description: 'Paquetes de servicios predefinidos para asignar a clientes',
-    category: 'Operaciones',
-  },
 
   // === ADMINISTRACIÓN ===
   users: {
@@ -279,12 +273,6 @@ const pageDescriptions: Record<string, { icon: string; label: string; descriptio
     icon: '🏢',
     label: 'Workspaces',
     description: 'Administrar espacios de trabajo (sucursales, departamentos)',
-    category: 'Administración',
-  },
-  invitations: {
-    icon: '📧',
-    label: 'Invitaciones',
-    description: 'Códigos de invitación para registro de nuevos clientes',
     category: 'Administración',
   },
   'bulk-assignment': {

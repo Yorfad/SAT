@@ -6,7 +6,6 @@ import { ReactQueryDevtools } from '@tanstack/react-query-devtools';
 
 import AppLayout from './ui/AppLayout';
 import Protected from './ui/Protected';
-import BoardPage from './pages/admin/BoardPage';
 import LoginPage from './pages/auth/LoginPage';
 import ClientLoginPage from './pages/auth/ClientLoginPage';
 import ClientRegisterPage from './pages/auth/ClientRegisterPage';
@@ -19,12 +18,11 @@ import MyClientsPage from './pages/admin/MyClientsPage';
 import ClientDetail from './pages/admin/ClientDetail';
 import HistorialPage from './pages/admin/HistorialPage';
 import ServicesPage from './pages/admin/ServicesPage';
-import BundlesPage from './pages/admin/BundlesPage';
 import ClientDashboard from './pages/client/ClientDashboard';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import FinancialManagementPage from './pages/admin/FinancialManagementPage';
 import WorkspacesPage from './pages/admin/WorkspacesPage';
-import InvitationsPage from './pages/admin/InvitationsPage';
+import RegistrationLinksPage from './pages/admin/RegistrationLinksPage';
 import ClientFieldsPage from './pages/admin/ClientFieldsPage';
 import UsersPage from './pages/admin/UsersPage';
 import RolesPage from './pages/admin/RolesPage';
@@ -48,7 +46,10 @@ function IndexRedirect() {
 const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/client/login', element: <ClientLoginPage /> },
-  { path: '/client/register', element: <ClientRegisterPage /> },
+  // Registro de clientes SOLO con enlace de un solo uso (token en el fragmento #t=)
+  { path: '/registro', element: <ClientRegisterPage /> },
+  // Ruta antigua de registro por código: ya no existe
+  { path: '/client/register', element: <Navigate to="/client/login" replace /> },
   // Páginas de recuperación de contraseña (públicas)
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
@@ -136,14 +137,6 @@ const router = createBrowserRouter([
         ),
       },
       {
-        path: 'admin/bundles',
-        element: (
-          <Protected roles={ROUTE_ROLES['/admin/bundles']}>
-            <BundlesPage />
-          </Protected>
-        ),
-      },
-      {
         path: 'admin/workspaces',
         element: (
           <Protected roles={ROUTE_ROLES['/admin/workspaces']}>
@@ -152,10 +145,10 @@ const router = createBrowserRouter([
         ),
       },
       {
-        path: 'admin/invitations',
+        path: 'admin/registration-links',
         element: (
-          <Protected roles={ROUTE_ROLES['/admin/invitations']}>
-            <InvitationsPage />
+          <Protected roles={ROUTE_ROLES['/admin/registration-links']}>
+            <RegistrationLinksPage />
           </Protected>
         ),
       },
@@ -198,14 +191,6 @@ const router = createBrowserRouter([
         element: (
           <Protected roles={ROUTE_ROLES['/admin/finance-consolidated']}>
             <ConsolidatedFinancePage />
-          </Protected>
-        ),
-      },
-      {
-        path: 'admin/brigade',
-        element: (
-          <Protected roles={ROUTE_ROLES['/admin/brigade']}>
-            <BoardPage />
           </Protected>
         ),
       },

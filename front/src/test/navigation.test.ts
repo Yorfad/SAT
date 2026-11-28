@@ -29,7 +29,6 @@ describe('navegación ↔ guards de rutas', () => {
     expect(roleAllowed('admin', ROUTE_ROLES['/admin/finance-consolidated'])).toBe(false)
     expect(roleAllowed('employee', ROUTE_ROLES['/admin/dashboard'])).toBe(false)
     expect(roleAllowed('superadmin', ROUTE_ROLES['/admin/finance-consolidated'])).toBe(true)
-    expect(roleAllowed('client', ROUTE_ROLES['/admin/brigade'])).toBe(false)
     expect(roleAllowed('nope', ['admin'])).toBe(false)
   })
 
@@ -38,7 +37,7 @@ describe('navegación ↔ guards de rutas', () => {
     expect(nav.map((s) => s.title)).toEqual(['Administración', 'Usuario'])
     expect(nav[0].groups[0].title).toBe('Finanzas')
     const labels = labelsFor('superadmin')
-    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Workspaces', 'Brigada', 'Usuarios']) {
+    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Workspaces', 'Enlaces de registro', 'Usuarios']) {
       expect(labels).toContain(l)
     }
     expect(labels).not.toContain('Cobros')
@@ -46,7 +45,7 @@ describe('navegación ↔ guards de rutas', () => {
 
   it('admin ve Administración (sin Finanzas) y Usuario con Cobros', () => {
     const labels = labelsFor('admin')
-    for (const l of ['Gestión Clientes', 'Workspaces', 'Usuarios', 'Roles y Permisos', 'Mis Clientes', 'Brigada', 'Cobros']) {
+    for (const l of ['Gestión Clientes', 'Workspaces', 'Usuarios', 'Roles y Permisos', 'Enlaces de registro', 'Mis Clientes', 'Cobros']) {
       expect(labels).toContain(l)
     }
     for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas']) {
@@ -57,7 +56,28 @@ describe('navegación ↔ guards de rutas', () => {
   it('employee solo ve la sección Usuario', () => {
     const nav = getVisibleNav('employee')
     expect(nav.map((s) => s.title)).toEqual(['Usuario'])
-    expect(labelsFor('employee')).toEqual(['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Brigada', 'Cobros'])
+    expect(labelsFor('employee')).toEqual(['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'])
+  })
+
+  it('enlaces de registro: ruta y menú solo para ADMIN (admin y superadmin)', () => {
+    expect(ROUTE_ROLES['/admin/registration-links']).toEqual(['admin'])
+    expect(roleAllowed('admin', ROUTE_ROLES['/admin/registration-links'])).toBe(true)
+    expect(roleAllowed('superadmin', ROUTE_ROLES['/admin/registration-links'])).toBe(true)
+    expect(roleAllowed('employee', ROUTE_ROLES['/admin/registration-links'])).toBe(false)
+    expect(roleAllowed('client', ROUTE_ROLES['/admin/registration-links'])).toBe(false)
+    expect(labelsFor('employee')).not.toContain('Enlaces de registro')
+    expect(labelsFor('client')).not.toContain('Enlaces de registro')
+  })
+
+  it('rutas protegidas: lista cerrada (paquetes, invitaciones y tablero mensual eliminados)', () => {
+    expect(Object.keys(ROUTE_ROLES).sort()).toEqual([
+      '/admin/client-fields', '/admin/clients', '/admin/clients/:id', '/admin/dashboard',
+      '/admin/finance-consolidated', '/admin/financial', '/admin/historial', '/admin/my-clients',
+      '/admin/registration-links', '/admin/roles', '/admin/services', '/admin/tasks', '/admin/tasks/:taskId',
+      '/admin/users', '/admin/workspaces', '/client/dashboard',
+    ])
+    const targets = new Set(NAV_SECTIONS.flatMap((s) => s.groups.flatMap((g) => g.items.map((i) => i.to as string))))
+    for (const t of targets) expect(Object.keys(ROUTE_ROLES)).toContain(t)
   })
 
   it('client solo ve Mi Panel', () => {

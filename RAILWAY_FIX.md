@@ -118,3 +118,16 @@ Después de que el build funcione:
 ---
 
 ¿El build funcionó? Dime qué sale en los logs y te ayudo con el siguiente paso! 🚀
+
+---
+
+## Variables nuevas / revisadas (2026-11-28)
+
+- `CORS_ORIGIN`: el **primer** origen de la lista se usa también como URL pública del front para construir
+  los enlaces de registro de clientes (`/registro#t=...`) y el enlace de restablecimiento de contraseña.
+- `APP_PUBLIC_URL` (opcional): si se define, tiene prioridad sobre `CORS_ORIGIN` para esas URLs
+  (p. ej. `https://sat.vercel.app`). Nunca se usa la cabecera `Origin` de la petición.
+- El backend usa `trust proxy = 1` (un salto, el proxy de Railway). Si se añade otro proxy delante
+  (p. ej. Cloudflare), ajustar ese valor o los rate limits contarán la IP del proxy.
+
+Procedimiento de despliegue y migraciones: [`docs/despliegue-railway.md`](docs/despliegue-railway.md).

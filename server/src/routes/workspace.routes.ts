@@ -54,7 +54,7 @@ router.delete('/:id', deleteWorkspace);
 router.get('/:id/users', getWorkspaceUsers);
 
 // Obtener usuarios disponibles para asignar
-router.get('/:id/available-users', getAvailableUsers);
+router.get('/:id/available-users', requireRoles('admin'), getAvailableUsers);
 
 // Asignar usuario a workspace
 router.post('/:id/users', assignUserToWorkspace);

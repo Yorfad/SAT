@@ -4,7 +4,7 @@
  * Roles del sistema (users.role):
  * - superadmin: nivel más alto (un único usuario). Único con acceso a finanzas. Es superconjunto de admin.
  * - admin:      administrador de su(s) workspace(s).
- * - employee:   operación diaria (clientes asignados, tareas, brigada, cobros).
+ * - employee:   operación diaria (clientes asignados, tareas, cobros).
  * - client:     su propio panel.
  */
 export type AppRole = 'superadmin' | 'admin' | 'employee' | 'client';
@@ -42,13 +42,11 @@ export const ROUTE_ROLES = {
   '/admin/tasks': STAFF,
   '/admin/tasks/:taskId': STAFF,
   '/admin/historial': STAFF,
-  '/admin/brigade': STAFF,
   // Administración
   '/admin/clients': ADMIN,
   '/admin/clients/:id': ADMIN,
   '/admin/services': ADMIN,
-  '/admin/bundles': ADMIN,
-  '/admin/invitations': ADMIN,
+  '/admin/registration-links': ADMIN,
   '/admin/client-fields': ADMIN,
   '/admin/workspaces': ADMIN,
   '/admin/users': ADMIN,
@@ -60,8 +58,8 @@ export const ROUTE_ROLES = {
 export type RoutePath = keyof typeof ROUTE_ROLES;
 
 export type IconName =
-  | 'dashboard' | 'money' | 'globe' | 'users' | 'tasks' | 'history' | 'brigade' | 'clients'
-  | 'services' | 'bundles' | 'invitations' | 'fields' | 'workspaces' | 'shield' | 'home';
+  | 'dashboard' | 'money' | 'globe' | 'users' | 'tasks' | 'history' | 'clients'
+  | 'services' | 'link' | 'fields' | 'workspaces' | 'shield' | 'home';
 
 export interface NavItem {
   to: RoutePath;
@@ -102,8 +100,7 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
           { to: '/admin/clients', label: 'Gestión Clientes', icon: 'clients', roles: ADMIN },
           { to: '/admin/services', label: 'Servicios', icon: 'services', roles: ADMIN },
-          { to: '/admin/bundles', label: 'Bundles', icon: 'bundles', roles: ADMIN },
-          { to: '/admin/invitations', label: 'Invitaciones', icon: 'invitations', roles: ADMIN },
+          { to: '/admin/registration-links', label: 'Enlaces de registro', icon: 'link', roles: ADMIN },
           { to: '/admin/client-fields', label: 'Campos de Cliente', icon: 'fields', roles: ADMIN },
           { to: '/admin/workspaces', label: 'Workspaces', icon: 'workspaces', roles: ADMIN },
           { to: '/admin/users', label: 'Usuarios', icon: 'users', roles: ADMIN },
@@ -122,7 +119,6 @@ export const NAV_SECTIONS: NavSection[] = [
           { to: '/admin/my-clients', label: 'Mis Clientes', icon: 'users', roles: STAFF },
           { to: '/admin/tasks', label: 'Tareas Pendientes', icon: 'tasks', roles: STAFF },
           { to: '/admin/historial', label: 'Historial Tareas', icon: 'history', roles: STAFF },
-          { to: '/admin/brigade', label: 'Brigada', icon: 'brigade', roles: STAFF },
           // Registro operativo de cobros (sin totales financieros). superadmin lo tiene en Finanzas.
           { to: '/admin/financial', label: 'Cobros', icon: 'money', roles: STAFF, hideFor: ['superadmin'] },
         ],

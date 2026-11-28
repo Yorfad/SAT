@@ -18,21 +18,23 @@ implica multi-tenant.
   prioridades de atención.
 - **Servicios**: catálogo de servicios con recurrencia (mensual/trimestral/anual) y
   generación automática de tareas/facturas asociadas a cada cliente.
-- **Facturación y pagos**: invoices, pagos en efectivo, bundles — alimentan el dashboard
-  financiero y el historial de cada cliente.
+- **Facturación y pagos**: facturas mensuales generadas a partir de los servicios asignados a
+  cada cliente (cada servicio se asigna por separado), pagos en efectivo — alimentan el
+  dashboard financiero y el historial de cada cliente.
 - **Finanzas internas**: gastos, costos operativos e ingresos externos del despacho.
-- **Tareas y seguimiento**: tablero (board), checklist, asignación masiva y observaciones
-  por tarea/cliente.
+- **Tareas y seguimiento**: tareas pendientes e historial, checklist mensual, asignación
+  masiva y observaciones por tarea/cliente.
 - **Cumplimiento**: registro de infracciones por cliente.
-- **Administración**: roles y permisos granulares (RBAC), workspaces, invitaciones y
-  gestión de usuarios.
+- **Administración**: roles y permisos granulares (RBAC), workspaces, gestión de usuarios y
+  **enlaces de registro** de un solo uso para que un cliente cree su cuenta (queda pendiente
+  hasta que un admin la active).
 
 ## Estructura del repositorio
 
 ```
-server/   Backend Express + TypeScript + MySQL (API multi-tenant)
+server/   Backend Express + TypeScript + MySQL (API de instancia única)
 front/    Frontend React + Vite + Tailwind (panel admin/empleado y portal de clientes)
-docs/     Documentación de módulos reutilizables (ver docs/reusable-modules/)
+docs/     Documentación del proyecto (índice en docs/README.md) y módulos reutilizables
 scripts/  Scripts de mantenimiento (backup/restore de BD, migraciones a Railway)
 ```
 
@@ -78,6 +80,11 @@ npm test
 - `QUICK_DEPLOY.md` — guía rápida paso a paso.
 - `DEPLOYMENT_SUMMARY.md` — resumen y costos.
 - `RAILWAY_FIX.md` — notas puntuales de configuración en Railway.
+
+## Documentación del proyecto
+
+Índice completo en [`docs/README.md`](docs/README.md): arquitectura, roles y permisos, API,
+modelo de datos, registro de clientes por enlace, despliegue en Railway y pruebas.
 
 ## Documentación de módulos reutilizables
 

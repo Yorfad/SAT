@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, within, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import type { AppRole } from '../config/navigation'
 
@@ -36,7 +36,7 @@ describe('AppLayout: navbar por rol', () => {
     expect(within(nav).getByText('Administración')).toBeInTheDocument()
     expect(within(nav).getByText('Finanzas')).toBeInTheDocument()
     expect(within(nav).getByText('Usuario')).toBeInTheDocument()
-    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Workspaces', 'Brigada']) {
+    for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Workspaces', 'Enlaces de registro']) {
       expect(within(nav).getByRole('link', { name: l })).toBeInTheDocument()
     }
     expect(within(nav).getByRole('link', { name: 'Finanzas Consolidadas' })).toHaveAttribute('href', '/admin/finance-consolidated')
@@ -46,7 +46,7 @@ describe('AppLayout: navbar por rol', () => {
     const nav = renderAs('admin')
     expect(within(nav).getByText('Administración')).toBeInTheDocument()
     expect(within(nav).queryByText('Finanzas')).not.toBeInTheDocument()
-    for (const l of ['Workspaces', 'Usuarios', 'Roles y Permisos', 'Brigada', 'Cobros']) {
+    for (const l of ['Workspaces', 'Usuarios', 'Roles y Permisos', 'Enlaces de registro', 'Cobros']) {
       expect(within(nav).getByRole('link', { name: l })).toBeInTheDocument()
     }
     for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas']) {
@@ -61,8 +61,26 @@ describe('AppLayout: navbar por rol', () => {
     for (const l of ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Usuarios', 'Roles y Permisos']) {
       expect(within(nav).queryByRole('link', { name: l })).not.toBeInTheDocument()
     }
-    for (const l of ['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Brigada']) {
+    for (const l of ['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros']) {
       expect(within(nav).getByRole('link', { name: l })).toBeInTheDocument()
+    }
+    expect(within(nav).queryByRole('link', { name: 'Enlaces de registro' })).not.toBeInTheDocument()
+  })
+
+  it('lista exacta de enlaces por rol (sin páginas eliminadas)', () => {
+    const expected: Record<AppRole, string[]> = {
+      superadmin: ['Dashboard Financiero', 'Gestión Financiera', 'Finanzas Consolidadas', 'Gestión Clientes', 'Servicios',
+        'Enlaces de registro', 'Campos de Cliente', 'Workspaces', 'Usuarios', 'Roles y Permisos',
+        'Mis Clientes', 'Tareas Pendientes', 'Historial Tareas'],
+      admin: ['Gestión Clientes', 'Servicios', 'Enlaces de registro', 'Campos de Cliente', 'Workspaces', 'Usuarios',
+        'Roles y Permisos', 'Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'],
+      employee: ['Mis Clientes', 'Tareas Pendientes', 'Historial Tareas', 'Cobros'],
+      client: ['Mi Panel'],
+    }
+    for (const role of Object.keys(expected) as AppRole[]) {
+      const nav = renderAs(role)
+      expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(expected[role])
+      cleanup()
     }
   })
 
