@@ -19,7 +19,9 @@
 INSERT IGNORE INTO user_roles (user_id, role_id, is_active)
 SELECT u.id, r.id, TRUE
 FROM users u
-JOIN roles r ON r.role_key = CASE WHEN u.role = 'superadmin' THEN 'admin' ELSE u.role END
+-- COLLATE explícito: users.role y roles.role_key pueden tener cotejamientos distintos
+JOIN roles r ON r.role_key COLLATE utf8mb4_unicode_ci =
+  (CASE WHEN u.role = 'superadmin' THEN 'admin' ELSE u.role END) COLLATE utf8mb4_unicode_ci
 WHERE u.role IN ('admin', 'employee', 'client', 'superadmin')
   AND NOT EXISTS (
     SELECT 1 FROM user_roles ur WHERE ur.user_id = u.id AND ur.role_id = r.id
